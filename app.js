@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.8",
+const VERSION = "0.0.9",
   MONTHS = [
     "January",
     "February",
@@ -72,7 +72,7 @@ let db,
   month = now.getMonth(),
   tab = "ledger",
   agenda = false,
-  hideCleared = false,
+  hideCleared = localStorage.getItem("reserve.hideCleared") === "true",
   busy = false,
   online = false,
   updated = false,
@@ -970,7 +970,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.8//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.9//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
@@ -1082,6 +1082,7 @@ document.addEventListener("click", (ev) => {
       break;
     case "collapse":
       hideCleared = !hideCleared;
+      localStorage.setItem("reserve.hideCleared", String(hideCleared));
       render();
       break;
     case "grid":
