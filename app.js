@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.4",
+const VERSION = "0.0.5",
   MONTHS = [
     "January",
     "February",
@@ -693,7 +693,32 @@ function cellEdit(id, m) {
     },
   );
 }
+function addIncome() {
+  if(failed){notice("Resolve unsaved changes before adding income.");return;}
+  const selectedYear=year, selectedMonth=month;
+  modal("Add income",
+    '<p class="muted">'+MONTHS[selectedMonth]+' '+selectedYear+'</p>'+
+    fld("name","Income name","","text",'required maxlength="90" placeholder="e.g. Pay 1"')+
+    fld("amount","Amount ($)","","number",'required min="0" max="9999999999.99" step="0.01" inputmode="decimal" placeholder="0.00"')+
+    fld("day","Monthly pay day (optional)","","number",'min="1" max="31" step="1" inputmode="numeric" placeholder="e.g. 15"')+
+    '<label class="check"><input type="checkbox" name="repeat"> Repeat this amount through December</label>'+
+    '<small>Only the selected month receives an amount unless repeat is checked. You can adjust pay dates later in Pay schedule.</small>',
+    f=>{
+      if(year!==selectedYear||month!==selectedMonth)throw Error("Month changed. Reopen Add income.");
+      const name=String(f.get("name")||"").trim(), amount=Number(f.get("amount")), day=num(f.get("day"));
+      if(!name||name.length>90||/[\u0000-\u001f\u007f]/.test(name))throw Error("Enter an income name.");
+      if(f.get("amount")===""||f.get("amount")===null||!Number.isFinite(amount)||amount<0||amount>9999999999.99||Math.abs(amount*100-Math.round(amount*100))>0.0001)throw Error("Enter a valid dollar amount.");
+      if(day!==null&&(!Number.isInteger(day)||day<1||day>31))throw Error("Pay day must be 1–31.");
+      const target=row(name,day,null,{kind:"income"});
+      target.months[selectedMonth]={...blank(),amount,status:"unmarked"};
+      if(f.has("repeat"))for(let m=selectedMonth+1;m<12;m++)target.months[m]={...blank(),amount,status:"forecast"};
+      records().push(target);
+    });
+  const submit=form.querySelector('button[type="submit"]');
+  if(submit)submit.textContent="Add income";
+}
 function rowEdit(kind, id) {
+  if(kind==="income"&&!id){addIncome();return;}
   let r = id ? records().find((x) => x.id === id) : null;
   if (dialog.open) {
     if (dirty && !confirm("Discard the unsaved cell edit?")) return;
@@ -881,7 +906,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.4//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.5//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
