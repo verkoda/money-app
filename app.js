@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.6",
+const VERSION = "0.0.7",
   MONTHS = [
     "January",
     "February",
@@ -103,6 +103,9 @@ const $ = (s) => document.querySelector(s),
   records = () => db.years[year].rows,
   applies = (r, m) => r.annualMonth === null || r.annualMonth === m,
   amount = (r, m) => (applies(r, m) ? r.months[m].amount : null);
+function missingAmounts(rows,m) {
+  return rows.filter(r=>applies(r,m)&&(r.include||r.kind==="income")&&amount(r,m)===null);
+}
 function totals(y, m, actual = false) {
   const rs = db.years[y].rows.filter(
       (r) => applies(r, m) && (!actual || r.months[m].status !== "forecast"),
@@ -118,9 +121,7 @@ function totals(y, m, actual = false) {
     bills,
     debt,
     after: (cents(income) - cents(bills)) / 100,
-    unknown: rs.filter(
-      (r) => (r.include || r.kind === "income") && amount(r, m) === null,
-    ).length,
+    unknown: missingAmounts(rs,m).length,
     forecast: b.filter(
       (r) => r.months[m].status === "forecast" && amount(r, m) !== null,
     ).length,
@@ -241,9 +242,9 @@ function ledger() {
     monthNav() +
     metrics(t) +
     (t.unknown
-      ? '<div class="notice">' +
-        t.unknown +
-        " entries have no amount. Totals are incomplete.</div>"
+      ? '<button type="button" class="notice missing-advisory" data-act="fixMissing"><span>' +
+        (t.unknown===1?"1 entry has no amount.":t.unknown+" entries have no amount.") +
+        ' Totals are incomplete.<small>Tap to fix</small></span><span aria-hidden="true" class="missing-chevron">›</span></button>'
       : "") +
     '<div class="muted">After bill pay is income minus tracked bills, not an account balance.</div><div class="toolbar"><h2>Bills · ' +
     done.length +
@@ -653,6 +654,22 @@ function incomeSchedule() {
     dirty=true;
   };
 }
+function openMissingAmount(id) {
+  const r=missingAmounts(records(),month).find(x=>x.id===id);
+  if(!r){if(dialog.open)dialog.close();render();return;}
+  if(dialog.open)dialog.close();
+  cellEdit(r.id,month);
+  form.querySelector('input[name="amount"]')?.focus();
+}
+function fixMissingAmounts() {
+  if(failed){notice("Resolve unsaved changes before editing amounts.");return;}
+  const rows=missingAmounts(records(),month).sort((a,b)=>(a.months[month].date||a.day||99)-(b.months[month].date||b.day||99));
+  if(!rows.length){render();return;}
+  if(rows.length===1){openMissingAmount(rows[0].id);return;}
+  onSubmit=null;
+  form.innerHTML='<h2>Missing amounts · '+MONTHS[month]+' '+year+'</h2><p class="muted">Choose an entry to enter its amount.</p><div class="missing-list">'+rows.map(r=>'<button type="button" data-act="missingSelect" data-id="'+esc(r.id)+'"><span>'+esc(r.name)+'<small>'+ (r.kind==="income"?"Income":"Bill")+' · '+(r.months[month].date||r.day? "Day "+(r.months[month].date||r.day):"No date")+'</small></span><span aria-hidden="true">›</span></button>').join("")+'</div><button type="button" data-act="close">Back to ledger</button>';
+  dialog.showModal();
+}
 function cellEdit(id, m) {
   let r = records().find((x) => x.id === id),
     c = r.months[m];
@@ -952,7 +969,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.6//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.7//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
@@ -1030,6 +1047,12 @@ document.addEventListener("click", (ev) => {
       break;
     case "cycleStatus":
       cycleStatus(id,m);
+      break;
+    case "fixMissing":
+      fixMissingAmounts();
+      break;
+    case "missingSelect":
+      openMissingAmount(id);
       break;
     case "cell":
       cellEdit(id, m);
