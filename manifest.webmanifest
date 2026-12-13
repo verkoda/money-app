@@ -3,8 +3,8 @@
   "short_name": "RESERVE",
   "start_url": "/",
   "display": "standalone",
-  "theme_color": "#211A2D",
-  "background_color": "#211A2D",
+  "theme_color": "#29211E",
+  "background_color": "#29211E",
   "icons": [
     {
       "src": "/assets/icon-192.png",

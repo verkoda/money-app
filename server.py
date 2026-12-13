@@ -133,12 +133,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/":
             path = "/index.html"
         if not post and re.fullmatch(
-            r"/(index\.html|style\.css|app\.js|manifest\.webmanifest|assets/(reserve-icon\.svg|icon-(180|192|512)\.png))",
+            r"/(index\.html|style\.css|app\.js|manifest\.webmanifest|assets/(reserve-icon\.svg|icon-(180|192|512)\.png|(?:manrope|inter)\.ttf))",
             path,
         ):
             return self.send(
                 (ROOT / path[1:]).read_bytes(),
-                mimetypes.guess_type(path)[0] or "application/manifest+json",
+                "font/ttf" if path.endswith(".ttf") else mimetypes.guess_type(path)[0] or "application/manifest+json",
             )
         with closing(connect(self.server.database)) as db:
             info = dict(commit=ROOT.name, version=VERSION)

@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.7",
+const VERSION = "0.0.8",
   MONTHS = [
     "January",
     "February",
@@ -158,16 +158,16 @@ function monthNav() {
 }
 function metrics(t) {
   return (
-    '<div class="metrics">' +
+    '<div class="metrics ledger-metrics">' +
     [
+      ["After bill pay", t.after],
       ["Gross pay", t.income],
       ["Gross bills", t.bills],
-      ["After bill pay", t.after],
       ["Debt payments", t.debt],
     ]
       .map(
         (x) =>
-          '<div class="metric"><small>' +
+          '<div class="metric' + (x[0] === "After bill pay" ? " metric-hero" : "") + '"><small>' +
           x[0] +
           "</small><strong>" +
           money(x[1]) +
@@ -556,6 +556,7 @@ function trends() {
 }
 function render() {
   document.body.classList.toggle("light", theme === "light");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f5e8d8" : "#29211e");
   $("#nav").innerHTML = TABS.map(
     ([k, n]) =>
       '<button data-act="tab" data-id="' +
@@ -969,7 +970,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.7//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.8//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()

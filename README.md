@@ -1,4 +1,4 @@
-# RESERVE Core v0.0.7
+# RESERVE Core v0.0.8
 
 A private annual bill tracker for Dakoda Baker. The monthly ledger, annual matrix and calendar edit the same Pi-hosted records. Use the private Tailscale HTTPS URL supplied by the installer. Static hosting alone cannot run Core. The repository contains code and fictional tests only.
 
@@ -9,6 +9,10 @@ The initial installation runs under the Pi user's systemd manager with lingering
 The one-time system installer in ops/install.sh expects a reviewed directory of ops files, RECOVERY.md and a separately generated 32-byte backup.key, plus the owner's verified USB filesystem UUID as the first argument. It is specific to this Pi and its checked ports and FAT32 drive. It stops the interim manager, copies the verified SQLite state, installs a dedicated reserve account, /opt/reserve/current, /var/lib/reserve/reserve.db, /etc/reserve and /usr/local/lib/reserve. Only after confirming system service health and matching revision should the operator retire the inactive user installation and its private copies. System units use journalctl. The system installation adds a root-only USB mount at /mnt/household with nofail and a short device timeout, and a local reserve-import.socket for privileged backup requests. Never format the USB for these scripts.
 
 Python 3.13, SQLite, ReportLab, DejaVu Sans, openpyxl, cryptography and Git are required. Link also uses google-auth and requests. Run python3 -B -m unittest -v test_core and node --check app.js before publishing. Tests use temporary SQLite databases. No production secrets, personal records or exports belong in Git. The original design brief is in [CORE-v0.0.2](docs/CORE-v0.0.2.md). Its old disk proposal was superseded by USB flash storage.
+
+## Roastery appearance
+
+Espresso, mocha, copper and cream in dark mode; warm paper and copper in light mode. Manrope headings and Inter body text are served locally under the SIL Open Font License (see assets licenses). The monthly ledger gives After Bill Pay the prominent card and keeps all four totals and six payment states. The PDF retains the same layout with ink-friendly copper headings. No schema or calculation changes.
 
 ## Reconciliation
 

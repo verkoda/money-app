@@ -63,14 +63,14 @@ def generate(d, y, m):
         target.extend(block)
     t = summary(d, y, m)
 
-    def label(x, y, text, size=9, color="#211A2D"):
+    def label(x, y, text, size=9, color="#29211E"):
         p.setFillColor(color)
         p.setFont("Ledger", size)
         p.drawString(x, y, text)
 
     def header(sub):
-        label(25, 569, calendar.month_name[m + 1] + " " + str(y), 21)
-        label(25, 551, "RESERVE   /   " + sub, 10)
+        label(25, 569, calendar.month_name[m + 1] + " " + str(y), 21, "#8C4C32")
+        label(25, 551, "RESERVE   /   " + sub, 10, "#70594D")
         label(447, 571, f"Gross bills   ${t['bills']/100:,.2f}", 15)
         label(
             447,
@@ -97,7 +97,7 @@ def generate(d, y, m):
         for j, day in enumerate(week):
             x = 25 + 106 * j
             top = 518 - h * i
-            p.setStrokeColorRGB(0.78, 0.75, 0.8)
+            p.setStrokeColorRGB(0.78, 0.72, 0.66)
             p.rect(x, top - h, 106, h)
             if not day:
                 continue
@@ -109,7 +109,7 @@ def generate(d, y, m):
                 10,
             )
             for k, (s, dim) in enumerate(entries[:capacity]):
-                label(x + 4, top - 23 - 10 * k, s, 8.5, "#663952" if dim else "#211A2D")
+                label(x + 4, top - 23 - 10 * k, s, 8.5, "#8C4C32" if dim else "#29211E")
             if len(entries) > capacity:
                 overflow.append((str(day), entries[capacity:]))
     if lines[0]:
@@ -123,7 +123,7 @@ def generate(d, y, m):
             if column == 0:
                 header("Continued dates and exceptions")
             x = 25 + column * 106
-            p.setStrokeColorRGB(0.78, 0.75, 0.8)
+            p.setStrokeColorRGB(0.78, 0.72, 0.66)
             p.rect(x, 58, 106, 465)
             label(x + 4, 507, day, 10)
             cut = 43
@@ -133,7 +133,7 @@ def generate(d, y, m):
                 if not cut:
                     cut = 43
             for i, (s, dim) in enumerate(items[:cut]):
-                label(x + 4, 493 - i * 10, s, 8.5, "#663952" if dim else "#211A2D")
+                label(x + 4, 493 - i * 10, s, 8.5, "#8C4C32" if dim else "#29211E")
             del items[:cut]
             column = (column + 1) % 7
             if not column:

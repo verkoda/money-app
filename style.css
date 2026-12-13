@@ -1,14 +1,16 @@
+@font-face{font-family:Manrope;src:url("/assets/manrope.ttf") format("truetype");font-weight:200 800;font-display:swap}
+@font-face{font-family:Inter;src:url("/assets/inter.ttf") format("truetype");font-weight:100 900;font-display:swap}
 :root {
   color-scheme: dark;
-  --bg: #211a2d;
-  --panel: #30253e;
-  --raised: #403250;
-  --line: #574668;
-  --ink: #f4ede8;
-  --muted: #b9aedb;
-  --jade: #d7a3b6;
+  --bg: #29211e;
+  --panel: #3d302a;
+  --raised: #493a32;
+  --line: #685044;
+  --ink: #f5e8d8;
+  --muted: #bda79a;
+  --jade: #d69879;
   --gold: #f5d366;
-  --red: #e3a1b5;
+  --red: #e3a1a0;
   --cyan: #80c4d6;
   --orange: #e4a36f;
   --shadow: 0 6px 24px #0002;
@@ -21,9 +23,7 @@ body {
   background: var(--bg);
   color: var(--ink);
   font:
-    15px/1.45 system-ui,
-    -apple-system,
-    sans-serif;
+    15px/1.45 "Inter", system-ui, -apple-system, sans-serif;
 }
 button,
 input,
@@ -57,7 +57,7 @@ textarea:focus-visible {
 button.active,
 .primary {
   background: var(--jade);
-  color: #211a2d;
+  color: #29211e;
   border-color: var(--jade);
   font-weight: 650;
 }
@@ -246,7 +246,7 @@ small {
   --status: #80c4d6;
 }
 .unmarked {
-  --status: #b9aedb;
+  --status: #bda79a;
 }
 .state,
 .status-text {
@@ -431,18 +431,18 @@ summary {
 }
 .light {
   color-scheme: light;
-  --bg: #f4ede8;
-  --panel: #fff;
-  --raised: #f4e9f0;
-  --line: #dcced8;
-  --ink: #211a2d;
-  --muted: #68586f;
-  --jade: #733d63;
+  --bg: #f5e8d8;
+  --panel: #fffaf2;
+  --raised: #ede0ce;
+  --line: #d7c2ad;
+  --ink: #29211e;
+  --muted: #70594d;
+  --jade: #8c4c32;
   --gold: #8f590d;
-  --red: #973c6a;
+  --red: #973c52;
   --cyan: #176d85;
   --orange: #99501d;
-  --shadow: 0 3px 15px #1122220b;
+  --shadow: 0 3px 15px #493a320b;
 }
 .light .cleared {
   --status: #34754e;
@@ -460,7 +460,7 @@ summary {
   --status: #246e88;
 }
 .light .unmarked {
-  --status: #68586f;
+  --status: #70594d;
 }
 .light button.active,
 .light .primary {
@@ -568,7 +568,7 @@ summary {
   }
   .event {
     background: #f1f5f3;
-    color: #211a2d;
+    color: #29211e;
     font-size: 9px;
     margin-top: 2px;
     padding: 2px 3px;
@@ -596,7 +596,7 @@ summary {
     padding: 5px;
   }
   .metric strong {
-    color: #211a2d;
+    color: #29211e;
     font-size: 16px;
   }
   h1 {
@@ -742,3 +742,39 @@ dt {
 
 /* Actionable ledger completeness advisory */
 .missing-advisory{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;text-align:left;cursor:pointer;border-left:3px solid var(--gold);min-height:44px}.missing-advisory small,.missing-list small{display:block;margin-top:3px;color:var(--muted);font-size:12px}.missing-advisory small{color:var(--ink)}.missing-chevron{font-size:25px;color:var(--gold);line-height:1}.missing-list{display:grid;gap:8px}.missing-list button{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;min-height:44px}
+
+/* Roastery — appearance only */
+@media screen{
+  :root{--heading:"Manrope","Inter",system-ui,sans-serif}
+  .wordmark,h1,h2,h3,dialog h2,.metric strong{font-family:var(--heading)}
+  .wordmark{font-size:27px;font-weight:800;letter-spacing:-.065em;line-height:1.1}
+  .brand .eyebrow{letter-spacing:.09em;font-size:10px}
+  h1{font-size:28px;font-weight:800;letter-spacing:-.045em}
+  h2{font-size:18px;font-weight:750;letter-spacing:-.025em}
+  .panel{border-radius:14px;box-shadow:none}
+  button,select,input,textarea{border-radius:10px}
+  dialog{border-radius:20px;padding:22px;max-height:calc(100dvh - 36px)}
+  dialog h2{font-size:22px;font-weight:800}
+  .metrics .metric strong,.amount,.matrix,.day{font-variant-numeric:tabular-nums lining-nums}
+  .ledger-metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+  .ledger-metrics .metric{padding:13px 14px}
+  .ledger-metrics .metric strong{color:var(--ink);font-weight:750;letter-spacing:-.035em}
+  .ledger-metrics .metric-hero{grid-column:1/-1;background:#d69879;border-color:#d69879;padding:18px 20px}
+  .ledger-metrics .metric-hero small{color:#493027;font-weight:650;text-transform:uppercase;letter-spacing:.075em}
+  .ledger-metrics .metric-hero strong{color:#29211e;font-size:clamp(30px,6vw,44px);line-height:1.13;font-weight:800}
+  .light .ledger-metrics .metric-hero{background:#8c4c32;border-color:#8c4c32}
+  .light .ledger-metrics .metric-hero small{color:#ffead9}
+  .light .ledger-metrics .metric-hero strong{color:#fffaf2}
+  .line .status-cycle{border-radius:9px;font-weight:550}
+  .line .amount{font-weight:700}
+  .matrix th{font-weight:650}
+  .date{border-radius:8px}
+  @media(max-width:650px){
+    .wordmark{font-size:25px}
+    .ledger-metrics .metric:not(.metric-hero){padding:10px 8px}
+    .ledger-metrics .metric:not(.metric-hero) strong{font-size:clamp(14px,3.7vw,21px)}
+    .ledger-metrics .metric:not(.metric-hero) small{font-size:11px}
+    .ledger-metrics .metric-hero{padding:16px}
+    h1{font-size:25px}
+  }
+}
