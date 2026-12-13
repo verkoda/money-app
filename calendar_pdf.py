@@ -31,7 +31,7 @@ def wrap(s, width=98):
     yield line
 
 
-def generate(d, y, m):
+def generate_overflow(d, y, m):
     out = io.BytesIO()
     p = Canvas(out, pagesize=(792, 612))
     p.setTitle("RESERVE household calendar")
@@ -142,3 +142,118 @@ def generate(d, y, m):
         p.showPage()
     p.save()
     return out.getvalue()
+
+
+
+def adaptive_calendar(d, y, m):
+    """Prefer a single readable Letter page; return None if it cannot fit."""
+    weeks = calendar.Calendar(6).monthdayscalendar(y, m + 1)
+    last = calendar.monthrange(y, m + 1)[1]
+    entries = {i: [] for i in range(32)}
+    for r in d['years'][str(y)]['rows']:
+        if r['annualMonth'] not in (None, m):
+            continue
+        c = r['months'][m]
+        day = c['date'] or r['day'] or 0
+        prefix = 'Income · ' if r['kind'] == 'income' else '' if r['include'] else 'Detail · '
+        price = 'Unknown' if c['amount'] is None else f"${c['amount']/100:,.2f}"
+        entries[day if day <= last else 0].append((prefix + r['name'], price + ' / ' + LABEL[c['status']]))
+    def wrap_at(text, width, size):
+        # Break at whitespace where possible, but never clip long tokens.
+        result, line = [], ''
+        for word in text.split():
+            trial = (line + ' ' + word).strip()
+            if pdfmetrics.stringWidth(trial, 'Ledger', size) <= width:
+                line = trial
+                continue
+            if line:
+                result.append(line)
+                line = ''
+            for ch in word:
+                if line and pdfmetrics.stringWidth(line + ch, 'Ledger', size) > width:
+                    result.append(line)
+                    line = ''
+                line += ch
+        if line:
+            result.append(line)
+        return result or ['']
+    def blocks(items, width, size):
+        return [[(s, False) for s in wrap_at(name, width, size)] +
+                [(s, True) for s in wrap_at(detail, width, size)]
+                for name, detail in items]
+    def block_height(items, leading, gap):
+        return sum(len(b) * leading + gap for b in items)
+    # Slightly smaller type only if the ordinary layout cannot fit.
+    for size in (9, 8.5, 8, 7.5):
+        leading, gap = size + 1.2, 2
+        cells = {i: blocks(entries[i], 96, size) for i in range(1, 32)}
+        undated = [[], [], []]
+        for block in blocks(entries[0], 234, size):
+            dest = min(undated, key=lambda col: block_height(col, leading, gap))
+            dest.append(block)
+        extra = 0 if not entries[0] else 22 + max(block_height(col, leading, gap) for col in undated)
+        available = 465 - extra
+        minimums = [max(46, 22 + max((block_height(cells[day], leading, gap) for day in week if day), default=0)) for week in weeks]
+        if sum(minimums) <= available:
+            break
+    else:
+        return None
+    # Equalize week heights as far as possible without squeezing busy weeks.
+    heights = list(minimums)
+    remaining = available - sum(heights)
+    while remaining > 0.01:
+        smallest = min(heights)
+        indices = [i for i, h in enumerate(heights) if abs(h - smallest) < 0.001]
+        higher = [h for h in heights if h > smallest + 0.001]
+        add = min(remaining / len(indices), min(higher) - smallest if higher else remaining / len(indices))
+        for i in indices:
+            heights[i] += add
+        remaining -= add * len(indices)
+    out = io.BytesIO()
+    p = Canvas(out, pagesize=(792, 612))
+    p.setTitle('RESERVE household calendar')
+    def label(x, yy, text, font_size=9, color='#29211E'):
+        p.setFillColor(color)
+        p.setFont('Ledger', font_size)
+        p.drawString(x, yy, text)
+    t = summary(d, y, m)
+    label(25, 569, calendar.month_name[m + 1] + ' ' + str(y), 21, '#8C4C32')
+    label(25, 551, 'RESERVE   /   Household calendar', 10, '#70594D')
+    label(447, 571, f"Gross bills   ${t['bills']/100:,.2f}", 15)
+    label(447, 552, f"{t['unknown']} unknown   /   {t['forecast']} estimates included in schedule")
+    for j, name in enumerate('SUN MON TUE WED THU FRI SAT'.split()):
+        label(29 + j * 106, 526, name, 9, '#70594D')
+    p.setStrokeColorRGB(0.78, 0.72, 0.66)
+    p.setLineWidth(0.5)
+    def draw_blocks(items, x, yy):
+        for block in items:
+            for s, dim in block:
+                label(x, yy, s, size, '#8C4C32' if dim else '#29211E')
+                yy -= leading
+            yy -= gap
+    top = 518
+    for week, h in zip(weeks, heights):
+        for j, day in enumerate(week):
+            x = 25 + 106*j
+            if not day:
+                p.setFillColor('#F6F2EE')
+                p.rect(x, top-h, 106, h, stroke=1, fill=1)
+                continue
+            p.rect(x, top-h, 106, h)
+            label(x+5, top-12, str(day), 10, '#70594D')
+            draw_blocks(cells[day], x+5, top-24)
+        top -= h
+    if extra:
+        label(25, top-12, 'DATE NEEDED / OUTSIDE THIS MONTH', 9, '#8C4C32')
+        for j, col in enumerate(undated):
+            draw_blocks(col, 30+j*247, top-24)
+    label(25, 39, 'Open = unreconciled   Cleared = paid in full   Partial = part paid   Pending = paid, awaiting clearance   Moved = second account', 8)
+    label(25, 26, 'Est. = forecast   Unknown = no amount   Detail = excluded from bills', 8)
+    label(715, 26, 'Page 1', 8)
+    p.showPage()
+    p.save()
+    return out.getvalue()
+
+
+def generate(d, y, m):
+    return adaptive_calendar(d, y, m) or generate_overflow(d, y, m)

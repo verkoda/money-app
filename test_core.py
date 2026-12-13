@@ -18,7 +18,7 @@ from core import (
 )
 from server import serve, mutate
 from transfer import preview, export
-from calendar_pdf import generate
+from calendar_pdf import generate, adaptive_calendar
 from link import process
 from ops.backup import retain, snapshot
 
@@ -257,6 +257,25 @@ class Core(unittest.TestCase):
         self.assertTrue(set(names[-7:]) <= kept)
         self.assertEqual(len({n[:6] for n in kept}), 6)
         self.assertEqual(retain(names[:1]), set(names[:1]))
+
+    def test_adaptive_calendar(self):
+        for i in range(6):
+            r = row("Fictional bill " + str(i), "income" if i == 5 else "bill")
+            r["day"] = 1
+            r["months"][11]["amount"] = 10000
+            self.rs.append(r)
+        r = row("Undated test")
+        self.rs.append(r)
+        content = adaptive_calendar(self.d, int(self.y), 11)
+        self.assertIsNotNone(content)
+        self.assertIn(b"/Count 1", content)
+        self.assertTrue(generate(self.d, int(self.y), 11).startswith(b"%PDF"))
+        for i in range(100):
+            r = row("Very busy day " + str(i))
+            r["day"] = 1
+            self.rs.append(r)
+        self.assertIsNone(adaptive_calendar(self.d, int(self.y), 11))
+        self.assertTrue(generate(self.d, int(self.y), 11).startswith(b"%PDF"))
 
     def test_busy(self):
         for i in range(50):

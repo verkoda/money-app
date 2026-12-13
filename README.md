@@ -18,6 +18,10 @@ Espresso, mocha, copper and cream in dark mode; warm paper and copper in light m
 
 Month navigation controls share a 44px height. The annual ledger has a compact, independently scrolling table with opaque frozen headers and line-item column. Single-finger gestures lock to the dominant axis; two-finger zoom and desktop input remain native. Selecting a month (or using the arrows) jumps to that month, and each year's scroll position is restored across renders, including after edits and status changes. Financial calculations and data are unchanged.
 
+## Calendar printing
+
+The landscape Letter PDF prioritizes a single readable page. Week heights adapt to the busiest date, with 9 to 7.5 point entry text and a compact undated-items section when necessary. If the minimum readable layout cannot fit, the existing continuation-page renderer is used instead; no entries are intentionally omitted.
+
 ## Reconciliation
 
 Bill due dates are consolidated without a schema upgrade: when legacy records are read, each applicable month receives its existing override or recurring day, and the obsolete recurring bill field is cleared in the in-memory model. The next successful write persists this normalization. Distinct historical dates are preserved. The annual table, calendar, PDF, CSV and Link use the same effective date. New years copy bill dates month by month; income scheduling is unchanged.
