@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.9",
+const VERSION = "0.0.10",
   MONTHS = [
     "January",
     "February",
@@ -129,7 +129,7 @@ function totals(y, m, actual = false) {
 }
 function monthNav() {
   return (
-    '<div class="toolbar no-print"><div class="group"><button data-act="prev" aria-label="Previous month">‹</button><select id="month">' +
+    '<div class="toolbar month-nav no-print"><div class="group"><button data-act="prev" aria-label="Previous month">‹</button><select id="month">' +
     MONTHS.map(
       (n, i) =>
         '<option value="' +
@@ -302,9 +302,9 @@ function annual() {
     year +
     " · Annual ledger</h1>" +
     monthNav() +
-    '<div class="toolbar"><div class="group"><button class="primary" data-act="addbill">+ Bill</button><button data-act="addincome">+ Income</button></div><small>Tap an amount to edit; tap the status below to cycle.</small></div><div class="panel scroll"><table class="matrix"><thead><tr><th class="sticky">Line item / Due</th>' +
-    MONTHS.map((n) => "<th>" + n.slice(0, 3).toUpperCase() + "</th>").join("") +
-    "<th>Annual</th></tr></thead><tbody>" +
+    '<div class="toolbar"><div class="group"><button class="primary" data-act="addbill">+ Bill</button><button data-act="addincome">+ Income</button></div><small>Tap an amount to edit; tap the status below to cycle.</small></div><div class="panel scroll annual-scroll" data-year="'+year+'" role="region" aria-label="Scrollable annual ledger" tabindex="0"><table class="matrix annual-matrix"><colgroup><col class="annual-name-col">'+MONTHS.map(()=>'<col class="annual-month-col">').join("")+'<col class="annual-total-col"></colgroup><thead><tr><th class="sticky" scope="col">Line item / Due</th>' +
+    MONTHS.map((n,m) => '<th scope="col" data-month="'+m+'"'+(m===month?' class="selected-month" aria-current="date"':'')+'>' + n.slice(0, 3).toUpperCase() + "</th>").join("") +
+    '<th scope="col">Annual</th></tr></thead><tbody>' +
     rs
       .filter((r) => r.kind === "bill")
       .sort((a, b) => (a.day || 99) - (b.day || 99))
@@ -554,7 +554,76 @@ function trends() {
     patterns()
   );
 }
-function render() {
+// Keep one scroll position per annual year for this app session.
+const annualPositions=new Map();
+let annualGestureActive=false, stopAnnualGesture=null;
+function captureAnnualPosition(){
+  const s=document.querySelector(".annual-scroll");
+  if(s)annualPositions.set(Number(s.dataset.year),{x:s.scrollLeft,y:s.scrollTop});
+  if(stopAnnualGesture)stopAnnualGesture();
+  stopAnnualGesture=null;
+}
+function jumpAnnualMonth(s,m){
+  const target=s.querySelector('th[data-month="'+m+'"]'), frozen=s.querySelector('th.sticky');
+  if(!target||!frozen)return;
+  const x=s.scrollLeft+target.getBoundingClientRect().left-frozen.getBoundingClientRect().right;
+  s.scrollLeft=Math.max(0,Math.min(s.scrollWidth-s.clientWidth,x));
+}
+// Single-finger drags lock to the dominant axis. Mouse, wheel, keyboard
+// and multi-touch zoom keep their native behavior.
+function wireAnnualTouch(s){
+  let g=null,frame=0,blockedUntil=0;
+  function stop(){if(frame){cancelAnimationFrame(frame);frame=0;}g=null;annualGestureActive=false;}
+  stopAnnualGesture=stop;
+  s.addEventListener("touchstart",e=>{
+    stop();
+    if(e.touches.length!==1)return;
+    const t=e.touches[0];
+    g={id:t.identifier,x:t.clientX,y:t.clientY,lastX:t.clientX,lastY:t.clientY,lastTime:performance.now(),axis:null,v:0};
+    annualGestureActive=true;
+  },{passive:true});
+  s.addEventListener("touchmove",e=>{
+    if(!g)return;
+    if(e.touches.length!==1){stop();return;}
+    const t=e.touches[0];if(t.identifier!==g.id){stop();return;}
+    const dx=t.clientX-g.x,dy=t.clientY-g.y;
+    if(!g.axis){
+      if(Math.max(Math.abs(dx),Math.abs(dy))<7)return;
+      g.axis=Math.abs(dx)>Math.abs(dy)?"x":"y";
+    }
+    if(!e.cancelable){stop();return;}
+    e.preventDefault();
+    const now=performance.now(),delta=g.axis==="x"?g.lastX-t.clientX:g.lastY-t.clientY;
+    const before=g.axis==="x"?s.scrollLeft:s.scrollTop;
+    if(g.axis==="x")s.scrollLeft+=delta;else s.scrollTop+=delta;
+    const after=g.axis==="x"?s.scrollLeft:s.scrollTop;
+    const dt=Math.max(8,now-g.lastTime);
+    g.v=0.65*(after-before)/dt+0.35*g.v;
+    g.lastX=t.clientX;g.lastY=t.clientY;g.lastTime=now;
+    blockedUntil=now+400;
+  },{passive:false});
+  s.addEventListener("touchend",e=>{
+    if(!g)return;
+    const {axis,v,lastTime}=g;g=null;
+    if(!axis||e.touches.length){annualGestureActive=false;return;}
+    blockedUntil=performance.now()+400;
+    let speed=performance.now()-lastTime<100?Math.max(-2.5,Math.min(2.5,v)):0,last=performance.now();
+    function coast(now){
+      const dt=Math.min(32,now-last);last=now;
+      const before=axis==="x"?s.scrollLeft:s.scrollTop;
+      if(axis==="x")s.scrollLeft+=speed*dt;else s.scrollTop+=speed*dt;
+      const after=axis==="x"?s.scrollLeft:s.scrollTop;
+      speed*=Math.pow(0.92,dt/16);
+      if(Math.abs(speed)<0.035||after===before){frame=0;annualGestureActive=false;return;}
+      frame=requestAnimationFrame(coast);
+    }
+    if(Math.abs(speed)>0.12)frame=requestAnimationFrame(coast);else annualGestureActive=false;
+  },{passive:true});
+  s.addEventListener("touchcancel",stop,{passive:true});
+  s.addEventListener("click",e=>{if(e.detail!==0&&performance.now()<blockedUntil){e.preventDefault();e.stopPropagation();}},true);
+}
+function render({jumpToMonth=false}={}) {
+  captureAnnualPosition();
   document.body.classList.toggle("light", theme === "light");
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f5e8d8" : "#29211e");
   $("#nav").innerHTML = TABS.map(
@@ -571,6 +640,13 @@ function render() {
     (db.demo
       ? '<div class="notice no-print">DEMO MODE · fictional financial data</div>'
       : "") + { ledger, annual, calendar, debt, trends, settings }[tab]();
+  const annualScroll=document.querySelector(".annual-scroll");
+  if(annualScroll){
+    const saved=annualPositions.get(year);
+    if(saved){annualScroll.scrollLeft=saved.x;annualScroll.scrollTop=saved.y;}
+    if(jumpToMonth||!saved)jumpAnnualMonth(annualScroll,month);
+    wireAnnualTouch(annualScroll);
+  }
 }
 const dialog = $("#editor"),
   form = $("#form");
@@ -970,7 +1046,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.9//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.10//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
@@ -1026,21 +1102,21 @@ document.addEventListener("click", (ev) => {
     case "prev":
       if (month > 0) {
         month--;
-        render();
+        render({jumpToMonth:true});
       } else if (db.years[year - 1]) {
         year--;
         month = 11;
-        render();
+        render({jumpToMonth:true});
       }
       break;
     case "next":
       if (month < 11) {
         month++;
-        render();
+        render({jumpToMonth:true});
       } else if (db.years[year + 1]) {
         year++;
         month = 0;
-        render();
+        render({jumpToMonth:true});
       }
       break;
     case "newyear":
@@ -1134,11 +1210,11 @@ document.addEventListener("change", (ev) => {
   if (busy && ["year","month"].includes(ev.target.id)) {render();return;}
   if (ev.target.id === "year") {
     year = Number(ev.target.value);
-    render();
+    render({jumpToMonth:true});
   }
   if (ev.target.id === "month") {
     month = Number(ev.target.value);
-    render();
+    render({jumpToMonth:true});
   }
 });
 function convert(data, toCents = false) {
@@ -1494,7 +1570,7 @@ $("#import").onchange = async (e) => {
   }
 };
 async function sync() {
-  if (busy || dialog.open || failed || document.hidden) return;
+  if (busy || dialog.open || failed || document.hidden || annualGestureActive) return;
   try {
     if (!db) {
       const value = await api("state");
@@ -1502,7 +1578,7 @@ async function sync() {
       return;
     }
     const v = await api("version");
-    if (busy || dialog.open || failed) return;
+    if (busy || dialog.open || failed || annualGestureActive) return;
     if (v.commit !== commit) {
       updated = true;
       notice("New version available. Reload when you’re finished editing.");
@@ -1510,7 +1586,7 @@ async function sync() {
     }
     if (v.revision !== revision || !online) {
       const data = await api("state");
-      if (!busy && !dialog.open && !failed && data.revision >= revision)
+      if (!busy && !dialog.open && !failed && !annualGestureActive && data.revision >= revision)
         install(data);
     } else if (tab === "settings") {
       const data = await api("system");

@@ -1,4 +1,4 @@
-# RESERVE Core v0.0.9
+# RESERVE Core v0.0.10
 
 A private annual bill tracker for Dakoda Baker. The monthly ledger, annual matrix and calendar edit the same Pi-hosted records. Use the private Tailscale HTTPS URL supplied by the installer. Static hosting alone cannot run Core. The repository contains code and fictional tests only.
 
@@ -13,6 +13,10 @@ Python 3.13, SQLite, ReportLab, DejaVu Sans, openpyxl, cryptography and Git are 
 ## Roastery appearance
 
 Espresso, mocha, copper and cream in dark mode; warm paper and copper in light mode. Manrope headings and Inter body text are served locally under the SIL Open Font License (see assets licenses). The monthly ledger gives After Bill Pay the prominent card and keeps all four totals and six payment states. The PDF retains the same layout with ink-friendly copper headings. No schema or calculation changes.
+
+## Annual ledger navigation
+
+Month navigation controls share a 44px height. The annual ledger has a compact, independently scrolling table with opaque frozen headers and line-item column. Single-finger gestures lock to the dominant axis; two-finger zoom and desktop input remain native. Selecting a month (or using the arrows) jumps to that month, and each year's scroll position is restored across renders, including after edits and status changes. Financial calculations and data are unchanged.
 
 ## Reconciliation
 
