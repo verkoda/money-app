@@ -1,4 +1,4 @@
-# RESERVE Core v0.0.2
+# RESERVE Core v0.0.3
 
 A private annual bill tracker for Dakoda Baker. The monthly ledger, annual matrix and calendar edit the same Pi-hosted records. Use the private Tailscale HTTPS URL supplied by the installer. Static hosting alone cannot run Core. The repository contains code and fictional tests only.
 
@@ -12,10 +12,10 @@ Python 3.13, SQLite, ReportLab, DejaVu Sans, openpyxl, cryptography and Git are 
 
 ## Reconciliation
 
-- Tap a ledger row or annual cell to edit a month. Annual line names open recurring settings. Dates override a recurring day for a single month. Add a year to copy the selected year's scheduled amounts as forecasts.
+- Tap a ledger status or annual status chip to cycle through all six states; tap the amount to edit a month. Annual line names open recurring settings. Dates override a recurring day for a single month. Add a year to copy the selected year's scheduled amounts as forecasts.
 - Gross Pay sums income. Gross Bills includes every independent bill including direct Apple subscriptions and separate Apple Card payments. Debt is a subset. Only explicitly excluded detail lines are omitted. After Bill Pay is the difference, never a verified bank balance. Partial paid amounts are stored separately. Totals include known forecasts. Unknowns are omitted from sums and differ from numeric zero. Trends excludes forecasts from historical averages.
 - Green means paid and cleared, magenta partially paid, yellow paid pending, orange moved to a second account, cyan forecast, unmarked unreconciled.
-- Calendar exports landscape Letter PDFs and ICS. Unschedulable dates have a separate PDF section and are omitted from ICS. Use Safari Share → Print or Save to Files. Keep sensitive identifiers out of line names because they appear on calendars. For installation, open the private URL in Safari with Tailscale connected, Share → Add to Home Screen → Open as Web App → Add.
+- Calendar exports landscape Letter PDFs and ICS. Unschedulable dates have a separate PDF section and are omitted from ICS. Export PDF prepares a private PDF in an in-app panel. Tap Share / Print PDF to invoke native file sharing where supported, or Download PDF; Done returns to the calendar. Keep sensitive identifiers out of line names because they appear on calendars. For installation, open the private URL in Safari with Tailscale connected, Share → Add to Home Screen → Open as Web App → Add.
 
 ## Data and imports
 
