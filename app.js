@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.3",
+const VERSION = "0.0.4",
   MONTHS = [
     "January",
     "February",
@@ -213,6 +213,7 @@ function line(r, m) {
       ? (r.method === "auto" ? " · Auto" : "") +
         (!r.include ? " · Detail only" : "")
       : "") +
+    (r.kind === "income" ? (c.date !== null ? "This month: "+ordinal(c.date) : r.day ? "Scheduled: "+ordinal(r.day) : "No pay date") : "") +
     (c.note ? " · Note" : "") +
     '</div></div><button type="button" class="amount amount-edit" data-act="cell" data-id="'+esc(r.id)+'" data-m="'+m+'" aria-label="'+esc('Edit '+r.name+' '+MONTHS[m]+' amount and details')+'">' +
     (c.amount === null ? "Unknown" : money(c.amount)) +
@@ -255,7 +256,7 @@ function ledger() {
       .filter((r) => !hideCleared || r.months[month].status !== "cleared")
       .map((r) => line(r, month))
       .join("") || '<p class="empty">No items to show.</p>') +
-    '</div><div class="toolbar"><h2>Income</h2><button data-act="addincome">+ Income</button></div><div class="panel ledger">' +
+    '</div><div class="toolbar"><h2>Income</h2><div class="group"><button data-act="incomeSchedule">Pay schedule</button><button data-act="addincome">+ Income</button></div></div><div class="panel ledger">' +
     (i.map((r) => line(r, month)).join("") ||
       '<p class="empty">No income recorded.</p>') +
     "</div>" +
@@ -611,6 +612,47 @@ function opts(obj, selected) {
     )
     .join("");
 }
+function ordinal(n) {
+  return n + ([11,12,13].includes(n%100) ? "th" : ({1:"st",2:"nd",3:"rd"}[n%10]||"th"));
+}
+function incomeSchedule() {
+  if(failed){notice("Resolve unsaved changes before changing the pay schedule.");return;}
+  const selectedYear=year;
+  const income=records().filter(r=>r.kind==="income");
+  if(!income.length){rowEdit("income");return;}
+  const days='<option value="">Not scheduled</option>'+Array.from({length:31},(_,i)=>'<option value="'+(i+1)+'">'+ordinal(i+1)+'</option>').join("");
+  const body='<p class="muted">Set recurring pay dates for '+selectedYear+'. These apply to all scheduled months. Individual month overrides stay in place.</p>'+
+    '<div class="pay-schedule">'+income.map(r=>{
+      const overrides=r.months.filter((c,m)=>applies(r,m)&&c.date!==null).length;
+      return '<div class="pay-schedule-row"><label>'+esc(r.name)+(r.annualMonth!==null?' · '+MONTHS[r.annualMonth]:'')+
+        '<select name="pay-'+esc(r.id)+'" data-pay-id="'+esc(r.id)+'">'+days+'</select></label>'+
+        (overrides?'<small>'+overrides+' month-specific override'+(overrides===1?'':'s')+' retained</small>':'')+'</div>';
+    }).join("")+'</div>'+
+    (income.filter(r=>r.annualMonth===null&&/^pay\s*1$/i.test(r.name.trim())).length===1&&income.filter(r=>r.annualMonth===null&&/^pay\s*2$/i.test(r.name.trim())).length===1?
+      '<button type="button" id="salary-preset">Use 1st &amp; 15th for Pay 1 / Pay 2</button>':'')+
+    '<p class="muted">Dates are nominal calendar days; adjust individual months for early deposits, weekends or holidays.</p>';
+  modal("Pay schedule · "+selectedYear,body,f=>{
+    if(year!==selectedYear)throw Error("Year changed. Reopen Pay schedule.");
+    const changes=income.map(r=>{
+      const value=f.get("pay-"+r.id), day=value===""?null:Number(value);
+      if(value===null||(day!==null&&(!Number.isInteger(day)||day<1||day>31)))throw Error("Invalid pay date.");
+      return [r,day];
+    });
+    for(const [r,day] of changes)r.day=day;
+  });
+  const controls=Array.from(form.querySelectorAll("[data-pay-id]"));
+  for(const el of controls)el.value=String(income.find(r=>r.id===el.dataset.payId).day??"");
+  const preset=form.querySelector("#salary-preset");
+  if(preset)preset.onclick=()=>{
+    for(const el of controls){
+      const r=income.find(x=>x.id===el.dataset.payId);
+      if(r.annualMonth!==null)continue;
+      if(/^pay\s*1$/i.test(r.name.trim()))el.value="1";
+      if(/^pay\s*2$/i.test(r.name.trim()))el.value="15";
+    }
+    dirty=true;
+  };
+}
 function cellEdit(id, m) {
   let r = records().find((x) => x.id === id),
     c = r.months[m];
@@ -633,7 +675,7 @@ function cellEdit(id, m) {
       ) +
       fld(
         "date",
-        "Day override (optional)",
+        r.kind === "income" ? "Pay day override for this month (optional)" : "Day override (optional)",
         c.date ?? "",
         "number",
         'min="1" max="31"',
@@ -664,7 +706,7 @@ function rowEdit(kind, id) {
     fld("name", "Name", r?.name || "", "text", 'required maxlength="90"') +
       fld(
         "day",
-        "Due day (blank = not scheduled)",
+        k === "income" ? "Recurring pay day (blank = not scheduled)" : "Due day (blank = not scheduled)",
         r?.day ?? "",
         "number",
         'min="1" max="31"',
@@ -839,7 +881,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.3//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.4//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
@@ -926,6 +968,9 @@ document.addEventListener("click", (ev) => {
       break;
     case "addbill":
       rowEdit("bill");
+      break;
+    case "incomeSchedule":
+      incomeSchedule();
       break;
     case "addincome":
       rowEdit("income");
