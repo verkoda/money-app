@@ -14,6 +14,7 @@ from core import (
     validate,
     summary,
     prototype,
+    normalize_bill_dates,
 )
 from server import serve, mutate
 from transfer import preview, export
@@ -120,6 +121,49 @@ class Core(unittest.TestCase):
         )
         with patch("server.backup"):
             self.assertEqual(mutate(self.db, "/api/import", b)["revision"], 1)
+
+    def test_single_bill_due_date(self):
+        r = row("Water")
+        r["day"] = 18
+        r["months"][1]["date"] = 20
+        r["months"][2]["amount"] = 1234
+        self.rs.append(r)
+        annual = row("Renewal")
+        annual["day"] = 9
+        annual["annualMonth"] = 11
+        self.rs.append(annual)
+        income = row("Pay 1", "income")
+        income["day"] = 1
+        income["months"][1]["date"] = 2
+        self.rs.append(income)
+        # Simulate a legacy SQLite body, with no schema migration.
+        self.db.execute("update ledger set body=? where revision=0", (json.dumps(self.d),))
+        rev, d = read(self.db)
+        a, b, c = d["years"][self.y]["rows"]
+        self.assertIsNone(a["day"])
+        self.assertEqual([x["date"] for x in a["months"]], [18, 20] + [18]*10)
+        self.assertEqual(a["months"][2]["amount"], 1234)
+        self.assertEqual([x["date"] for x in b["months"]], [None]*11+[9])
+        self.assertEqual((c["day"], c["months"][1]["date"]), (1, 2))
+        a["months"][1]["date"] = None
+        write(self.db, rev, d)
+        self.assertIsNone(read(self.db)[1]["years"][self.y]["rows"][0]["months"][1]["date"])
+        self.assertEqual(normalize_bill_dates(d), d)
+        template = export().decode("utf-8-sig").splitlines()[0].split(",")
+        self.assertIn("due_date", template)
+        self.assertNotIn("due_day", template)
+        for key in ("due_date", "due_day", "Due"):
+            raw = ("year,month,name,kind,amount," + key +
+                   "\n2024,1,Test,bill,1,18\n2024,2,Test,bill,2,20\n").encode()
+            imported, report = preview(self.d, raw, "csv", "review")
+            self.assertTrue(report["ready"], report)
+            record = imported["years"]["2024"]["rows"][0]
+            self.assertIsNone(record["day"])
+            self.assertEqual([x["date"] for x in record["months"][:2]], [18, 20])
+        roundtrip, report = preview(dict(schema=2, years={self.y: dict(rows=[])}, debts=[]), export(d), "csv", "review")
+        self.assertTrue(report["ready"], report)
+        self.assertEqual([x["date"] for x in roundtrip["years"][self.y]["rows"][0]["months"]], [18, None]+[18]*10)
+        self.assertTrue(generate(d, int(self.y), 1).startswith(b"%PDF"))
 
     def test_workbook(self):
         f = io.BytesIO()

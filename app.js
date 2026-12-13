@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.11",
+const VERSION = "0.0.12",
   MONTHS = [
     "January",
     "February",
@@ -46,7 +46,7 @@ function row(name, day, amount, opts = {}) {
   const r = {
     id: uid(),
     name,
-    day,
+    day: opts.kind === "income" ? day : null,
     kind: opts.kind || "bill",
     method: opts.method || "manual",
     annualMonth: opts.annualMonth ?? null,
@@ -60,6 +60,7 @@ function row(name, day, amount, opts = {}) {
       r.months[i] = {
         ...blank(),
         amount: amount,
+        date: r.kind === "bill" ? day : null,
         status: amount === null ? "unmarked" : "forecast",
       };
   return r;
@@ -102,7 +103,16 @@ const $ = (s) => document.querySelector(s),
   sum = (a) => a.reduce((s, n) => s + cents(n), 0) / 100,
   records = () => db.years[year].rows,
   applies = (r, m) => r.annualMonth === null || r.annualMonth === m,
-  amount = (r, m) => (applies(r, m) ? r.months[m].amount : null);
+  amount = (r, m) => (applies(r, m) ? r.months[m].amount : null),
+  dueDay = (r,m) => applies(r,m) ? (r.months[m].date ?? r.day) : null;
+function normalizeBillDates(d){
+  for(const o of Object.values(d.years))for(const r of o.rows){
+    if(r.kind!=="bill")continue;
+    if(r.day!==null)for(let m=0;m<12;m++)if(applies(r,m)&&r.months[m].date===null)r.months[m].date=r.day;
+    r.day=null;
+  }
+  return d;
+}
 function missingAmounts(rows,m) {
   return rows.filter(r=>applies(r,m)&&(r.include||r.kind==="income")&&amount(r,m)===null);
 }
@@ -238,7 +248,7 @@ function line(r, m) {
     '" data-m="' +
     m +
     '"><div class="day">' +
-    (c.date || r.day || "—") +
+    (dueDay(r,m) ?? "—") +
     '</div><div class="bar"></div><div><div>' +
     esc(r.name) +
     '</div>' + statusButton(r,m) + '<div class="line-detail muted">' +
@@ -259,8 +269,8 @@ function ledger() {
       .filter((r) => applies(r, month))
       .sort(
         (a, b) =>
-          (a.months[month].date || a.day || 99) -
-          (b.months[month].date || b.day || 99),
+          (dueDay(a,month) ?? 99) -
+          (dueDay(b,month) ?? 99),
       ),
     b = rs.filter((r) => r.kind === "bill"),
     i = rs.filter((r) => r.kind === "income"),
@@ -305,7 +315,7 @@ function annual() {
     '">' +
     esc(r.name) +
     "</button><br><small>" +
-    (r.day ? "Due " + r.day : "No due date") +
+    (dueDay(r,r.annualMonth??month) ? "Due " + dueDay(r,r.annualMonth??month) : "No due date") +
     (r.annualMonth !== null ? " · " + MONTHS[r.annualMonth].slice(0, 3) : "") +
     "</small></td>" +
     r.months
@@ -339,7 +349,7 @@ function annual() {
     '<th scope="col">Annual</th></tr></thead><tbody>' +
     rs
       .filter((r) => r.kind === "bill")
-      .sort((a, b) => (a.day || 99) - (b.day || 99))
+      .sort((a, b) => (dueDay(a,a.annualMonth??month) ?? 99) - (dueDay(b,b.annualMonth??month) ?? 99))
       .map(matrixRow)
       .join("") +
     rs
@@ -371,7 +381,7 @@ function annual() {
 function calendarEvents() {
   return records()
     .filter((r) => applies(r, month))
-    .map((r) => ({ r, c: r.months[month], d: r.months[month].date || r.day }))
+    .map((r) => ({ r, c: r.months[month], d: dueDay(r,month) }))
     .sort(
       (a, b) => (a.d || 99) - (b.d || 99) || a.r.name.localeCompare(b.r.name),
     );
@@ -774,11 +784,11 @@ function openMissingAmount(id) {
 }
 function fixMissingAmounts() {
   if(failed){notice("Resolve unsaved changes before editing amounts.");return;}
-  const rows=missingAmounts(records(),month).sort((a,b)=>(a.months[month].date||a.day||99)-(b.months[month].date||b.day||99));
+  const rows=missingAmounts(records(),month).sort((a,b)=>(dueDay(a,month)??99)-(dueDay(b,month)??99));
   if(!rows.length){render();return;}
   if(rows.length===1){openMissingAmount(rows[0].id);return;}
   onSubmit=null;
-  form.innerHTML='<h2>Missing amounts · '+MONTHS[month]+' '+year+'</h2><p class="muted">Choose an entry to enter its amount.</p><div class="missing-list">'+rows.map(r=>'<button type="button" data-act="missingSelect" data-id="'+esc(r.id)+'"><span>'+esc(r.name)+'<small>'+ (r.kind==="income"?"Income":"Bill")+' · '+(r.months[month].date||r.day? "Day "+(r.months[month].date||r.day):"No date")+'</small></span><span aria-hidden="true">›</span></button>').join("")+'</div><button type="button" data-act="close">Back to ledger</button>';
+  form.innerHTML='<h2>Missing amounts · '+MONTHS[month]+' '+year+'</h2><p class="muted">Choose an entry to enter its amount.</p><div class="missing-list">'+rows.map(r=>'<button type="button" data-act="missingSelect" data-id="'+esc(r.id)+'"><span>'+esc(r.name)+'<small>'+ (r.kind==="income"?"Income":"Bill")+' · '+(dueDay(r,month)? "Day "+dueDay(r,month):"No date")+'</small></span><span aria-hidden="true">›</span></button>').join("")+'</div><button type="button" data-act="close">Back to ledger</button>';
   dialog.showModal();
 }
 function cellEdit(id, m) {
@@ -803,8 +813,8 @@ function cellEdit(id, m) {
       ) +
       fld(
         "date",
-        r.kind === "income" ? "Pay day override for this month (optional)" : "Day override (optional)",
-        c.date ?? "",
+        r.kind === "income" ? "Pay day override for this month (optional)" : "Due date (day of month)",
+        (r.kind==="income"?c.date:dueDay(r,m)) ?? "",
         "number",
         'min="1" max="31"',
       ) +
@@ -814,9 +824,15 @@ function cellEdit(id, m) {
       id +
       '">Edit line item settings</button>',
     (f) => {
+      const day=num(f.get("date"));
+      if(day!==null&&(!Number.isInteger(day)||day<1||day>31))throw Error("Due day must be 1–31.");
+      if(r.kind==="bill"&&r.day!==null){
+        for(let i=0;i<12;i++)if(applies(r,i)&&r.months[i].date===null)r.months[i].date=r.day;
+        r.day=null;
+      }
       c.amount = num(f.get("amount"));
       c.paid = num(f.get("paid"));
-      c.date = num(f.get("date"));
+      c.date = day;
       c.note = f.get("note");
     },
   );
@@ -852,7 +868,7 @@ function addBill() {
     '<p class="muted">'+MONTHS[selectedMonth]+' '+selectedYear+'</p>'+
     fld("name","Bill name","","text",'required maxlength="90" placeholder="e.g. Electric"')+
     fld("amount","Amount ($)","","number",'min="0" max="9999999999.99" step="0.01" inputmode="decimal" placeholder="Unknown if blank"')+
-    fld("day","Due day (optional)","","number",'min="1" max="31" step="1" inputmode="numeric" placeholder="e.g. 18"')+
+    fld("day","Due date (day of month)","","number",'min="1" max="31" step="1" inputmode="numeric" placeholder="e.g. 18"')+
     '<label>Frequency<select name="annual">'+opts({monthly:"Monthly",...Object.fromEntries(MONTHS.map((n,i)=>[i,"Annual · "+n]))},"monthly")+'</select></label>'+
     '<label class="check" id="bill-repeat"><input type="checkbox" name="repeat"> Repeat this amount through December</label>'+
     '<small id="bill-schedule-help">The amount applies to the selected month. Repeating fills later months as forecasts.</small>'+
@@ -873,10 +889,10 @@ function addBill() {
       if(!["manual","auto","card","other"].includes(method))throw Error("Invalid payment method.");
       const target=row(name,day,null,{kind:"bill",annualMonth,method,debt:f.has("debt"),include:f.has("include")});
       if(annualMonth!==null){
-        target.months[annualMonth]={...blank(),amount,status:amount!==null&&annualMonth!==selectedMonth?"forecast":"unmarked"};
+        target.months[annualMonth]={...target.months[annualMonth],amount,status:amount!==null&&annualMonth!==selectedMonth?"forecast":"unmarked"};
       }else{
-        target.months[selectedMonth]={...blank(),amount,status:"unmarked"};
-        if(amount!==null&&f.has("repeat"))for(let m=selectedMonth+1;m<12;m++)target.months[m]={...blank(),amount,status:"forecast"};
+        target.months[selectedMonth]={...target.months[selectedMonth],amount,status:"unmarked"};
+        if(amount!==null&&f.has("repeat"))for(let m=selectedMonth+1;m<12;m++)target.months[m]={...target.months[m],amount,status:"forecast"};
       }
       records().push(target);
     });
@@ -903,13 +919,13 @@ function rowEdit(kind, id) {
   modal(
     r ? "Edit line item" : k === "income" ? "Add income" : "Add bill",
     fld("name", "Name", r?.name || "", "text", 'required maxlength="90"') +
-      fld(
+      (k==="income"?fld(
         "day",
-        k === "income" ? "Recurring pay day (blank = not scheduled)" : "Due day (blank = not scheduled)",
+        "Recurring pay day (blank = not scheduled)",
         r?.day ?? "",
         "number",
         'min="1" max="31"',
-      ) +
+      ):'<small>Bill due dates are edited with the monthly amount.</small>') +
       '<label>Schedule<select name="annual">' +
       opts(
         {
@@ -956,9 +972,17 @@ function rowEdit(kind, id) {
     (f) => {
       let a = f.get("annual") === "monthly" ? null : Number(f.get("annual")),
         target = r || row(f.get("name"), num(f.get("day")), null, { kind: k });
+      // A frequency edit may discard date-only placeholders, never recorded amounts or statuses.
+      if(k==="bill"&&a!==null&&a!==target.annualMonth){
+        for(let m=0;m<12;m++)if(m!==a){
+          const c=target.months[m];
+          if(c.amount!==null||c.paid!==null||c.status!=="unmarked"||c.note)throw Error("Cannot hide recorded months. Keep the current schedule.");
+        }
+        for(let m=0;m<12;m++)if(m!==a)target.months[m].date=null;
+      }
       Object.assign(target, {
         name: f.get("name").trim(),
-        day: num(f.get("day")),
+        day: k==="income"?num(f.get("day")):null,
         annualMonth: a,
         notes: f.get("notes"),
         method: f.get("method") || "manual",
@@ -1049,6 +1073,7 @@ function newYear() {
             months: r.months.map((c, m) => ({
               ...blank(),
               amount: applies(r, m) ? c.amount : null,
+              date: r.kind==="bill"?dueDay(r,m):null,
               status:
                 applies(r, m) && c.amount !== null ? "forecast" : "unmarked",
             })),
@@ -1080,7 +1105,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.11//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.12//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
@@ -1321,7 +1346,7 @@ document.addEventListener("change", (ev) => {
   }
 });
 function convert(data, toCents = false) {
-  const d = structuredClone(data),
+  const d = normalizeBillDates(structuredClone(data)),
     value = (v) => (v == null ? null : toCents ? Math.round(v * 100) : v / 100);
   for (const o of Object.values(d.years))
     for (const r of o.rows)

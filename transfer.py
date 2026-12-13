@@ -1,7 +1,7 @@
 import csv, io, calendar, zipfile, datetime as dt, json, re, copy
-from core import blank, row, cents, check, prototype, validate, summary
+from core import blank, row, cents, check, prototype, validate, summary, normalize_bill_dates
 
-COLUMNS = "year month name kind amount due_day status annual_month include_in_gross_bills debt notes paid method line_notes".split()
+COLUMNS = "year month name kind amount due_date status annual_month include_in_gross_bills debt notes paid method line_notes".split()
 COLORS = {
     "00FF00": "cleared",
     "00FF7F": "cleared",
@@ -180,9 +180,9 @@ def parse(raw, ext):
                     bill_name="name",
                     account="name",
                     account_name="name",
-                    due="due_day",
-                    due_date="due_day",
-                    day="due_day",
+                    due="due_date",
+                    due_day="due_date",
+                    day="due_date",
                     type="kind",
                     credit_limit="limit",
                     monthly_payment="payment",
@@ -288,7 +288,7 @@ def parse(raw, ext):
                     warnings.append(loc + " inferred " + kind + " for " + name)
                 a = get("annual_month")
                 annual = month(a) - 1 if a not in (None, "") else None
-                due = integer(get("due_day"))
+                due = integer(get("due_date"))
                 meta = dict(
                     annualMonth=annual,
                     include=flag(get("include_in_gross_bills"), True),
@@ -412,6 +412,7 @@ def preview(d, raw, ext, policy):
                     warnings.append(loc + " verify " + label)
     try:
         validate(result)
+        normalize_bill_dates(result)
     except ValueError as e:
         errors.append(str(e))
     return result, dict(

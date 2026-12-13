@@ -179,9 +179,25 @@ def migrate(path=DB):
     db.close()
 
 
+def normalize_bill_dates(d):
+    """Promote effective bill dates to monthly due dates without changing history.
+    Keep the schema-2 keys for older exports and rollback compatibility.
+    """
+    for o in d["years"].values():
+        for r in o["rows"]:
+            if r["kind"] != "bill":
+                continue
+            if r["day"] is not None:
+                for m, c in enumerate(r["months"]):
+                    if r["annualMonth"] in (None, m) and c["date"] is None:
+                        c["date"] = r["day"]
+            r["day"] = None
+    return d
+
+
 def read(db):
     rev, s = db.execute("select revision,body from ledger").fetchone()
-    return rev, json.loads(s)
+    return rev, normalize_bill_dates(json.loads(s))
 
 
 class Conflict(Exception):
@@ -195,6 +211,7 @@ def guard(rev, expected):
 
 def write(db, rev, d):
     validate(d)
+    normalize_bill_dates(d)
     if not db.execute(
         "update ledger set revision=revision+1,body=? where revision=?",
         (json.dumps(d), rev),
