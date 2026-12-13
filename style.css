@@ -733,3 +733,6 @@ dt {
 
 /* v0.0.3 direct reconciliation and export panel */
 .status-cycle{display:inline-flex;align-items:center;gap:4px;min-height:36px;max-width:100%;white-space:normal;text-align:left;font-size:12px;line-height:1.25;color:var(--status);border:1px solid color-mix(in srgb,var(--status) 45%,var(--line));background:color-mix(in srgb,var(--status) 12%,var(--panel));padding:5px 8px;margin:3px 0;touch-action:manipulation}.line .status-cycle{min-height:44px}.line-detail{font-size:11px}.line-detail:empty{display:none}.amount-edit{background:transparent;border-color:transparent;padding:10px 4px;min-height:44px}.matrix td .status-cycle.compact{text-align:center;min-height:36px;font-size:11px}.pdf-actions{display:grid;gap:12px}.pdf-actions [hidden]{display:none!important}.pdf-download{display:block;padding:12px;text-align:center;border:1px solid var(--line);border-radius:8px;color:var(--ink);text-decoration:none}
+
+/* Income scheduling */
+.pay-schedule{display:grid;gap:10px}.pay-schedule-row{border-bottom:1px solid var(--line);padding:0 0 10px}.pay-schedule-row label{display:grid;grid-template-columns:minmax(0,1fr) minmax(118px,42%);align-items:center;gap:12px;color:var(--ink)}.pay-schedule-row select{min-height:44px;width:100%}.pay-schedule-row small{display:block;margin-top:4px}
