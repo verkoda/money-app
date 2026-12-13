@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.10",
+const VERSION = "0.0.11",
   MONTHS = [
     "January",
     "February",
@@ -156,6 +156,36 @@ function monthNav() {
     '</select><button data-act="newyear">+ Year</button></div></div>'
   );
 }
+// Still due is a reconciliation measure, not a bank balance.
+// Pending/moved stay outstanding until cleared; a partial payment offsets
+// only its own known scheduled amount, never another bill.
+function reconciliation(y,m){
+  const bills=db.years[y].rows.filter(r=>r.kind==="bill"&&r.include&&applies(r,m));
+  let total=0,cleared=0,due=0,unknown=0,clearedCount=0,partialUnknown=0;
+  for(const r of bills){
+    const c=r.months[m];
+    if(c.status==="cleared")clearedCount++;
+    if(c.amount===null){unknown++;continue;}
+    const a=cents(c.amount);total+=a;
+    if(c.status==="cleared"){cleared+=a;continue;}
+    if(c.status==="partial"){
+      if(c.paid===null)partialUnknown++;
+      due+=Math.max(0,a-Math.max(0,cents(c.paid)));
+    }else due+=a;
+  }
+  return {due:due/100,cleared:cleared/100,total:total/100,unknown,partialUnknown,clearedCount,count:bills.length,percent:total>0?100*cleared/total:null};
+}
+function stillDueCard(r){
+  const complete=r.due===0&&!r.unknown;
+  const qualifier=r.unknown?" · "+r.unknown+" unknown amount"+(r.unknown===1?"":"s"):"";
+  const progress=r.percent===null?0:Math.max(0,Math.min(100,r.percent));
+  return '<button type="button" class="metric still-due '+(complete?"cleared":"pending")+'" data-act="outstanding" aria-label="Still due '+esc(money(r.due))+'. Show uncleared bills.">'+
+    '<span class="still-due-top"><span><small>Still due'+(r.unknown?' (known amounts)':'')+'</small><strong>'+money(r.due)+'</strong></span>'+
+    '<span class="still-due-side"><span class="cleared cleared-progress">'+(r.percent===null?"No positive scheduled amounts":Math.round(r.percent)+"% cleared")+'</span><small>'+money(r.cleared)+' cleared</small></span></span>'+
+    '<progress class="clear-progress-track" max="100" value="'+progress+'" aria-label="Share of known scheduled bill amounts cleared"></progress>'+
+    '<span class="still-due-bottom"><small>'+r.clearedCount+' of '+r.count+' tracked bills cleared'+qualifier+'</small><span>View bills ›</span></span>'+
+    (r.partialUnknown?'<small class="still-due-note">Partial payment amount missing for '+r.partialUnknown+' bill'+(r.partialUnknown===1?"":"s")+'; full amount counted.</small>':'')+'</button>';
+}
 function metrics(t) {
   return (
     '<div class="metrics ledger-metrics">' +
@@ -163,7 +193,6 @@ function metrics(t) {
       ["After bill pay", t.after],
       ["Gross pay", t.income],
       ["Gross bills", t.bills],
-      ["Debt payments", t.debt],
     ]
       .map(
         (x) =>
@@ -174,6 +203,7 @@ function metrics(t) {
           "</strong></div>",
       )
       .join("") +
+    stillDueCard(reconciliation(year,month))+
     "</div>"
   );
 }
@@ -186,14 +216,16 @@ function stateLegend() {
     "</div>"
   );
 }
-const STATUS_CYCLE = ["unmarked","forecast","partial","pending","cleared","moved"];
+const STATUS_CYCLE = ["unmarked","pending","cleared"];
+const STATUS_MENU = ["unmarked","pending","cleared","partial","moved","forecast"];
 const STATUS_SHORT = {unmarked:"Unmarked",forecast:"Forecast",partial:"Partial",pending:"Pending",cleared:"Cleared",moved:"Moved"};
 function nextStatus(state) {
-  return STATUS_CYCLE[(STATUS_CYCLE.indexOf(state)+1)%STATUS_CYCLE.length];
+  const i=STATUS_CYCLE.indexOf(state);
+  return i<0?"pending":STATUS_CYCLE[(i+1)%STATUS_CYCLE.length];
 }
 function statusButton(r,m,compact=false) {
   const state=r.months[m].status;
-  return '<button type="button" class="status-cycle '+state+(compact?' compact':'')+'" data-act="cycleStatus" data-id="'+esc(r.id)+'" data-m="'+m+'" aria-label="'+esc(r.name+' '+MONTHS[m]+': '+STATES[state]+'. Tap to change to '+STATES[nextStatus(state)])+'"><span aria-hidden="true">↻ </span>'+esc(compact?STATUS_SHORT[state]:STATES[state])+'</button>';
+  return '<button type="button" class="status-cycle '+state+(compact?' compact':'')+'" data-act="cycleStatus" data-id="'+esc(r.id)+'" data-m="'+m+'" aria-label="'+esc(r.name+' '+MONTHS[m]+': '+STATES[state]+'. Tap to change to '+STATES[nextStatus(state)]+'. Hold or right-click for all statuses.')+'" aria-haspopup="dialog" title="Tap to cycle; hold for more statuses"><span aria-hidden="true">↻ </span>'+esc(compact?STATUS_SHORT[state]:STATES[state])+'</button>';
 }
 function line(r, m) {
   let c = r.months[m],
@@ -238,7 +270,7 @@ function ledger() {
     MONTHS[month] +
     " " +
     year +
-    '</h1><div class="eyebrow">Monthly ledger · Tap a status to cycle</div>' +
+    '</h1><div class="eyebrow">Monthly ledger · Tap to cycle · Hold for more</div>' +
     monthNav() +
     metrics(t) +
     (t.unknown
@@ -246,7 +278,7 @@ function ledger() {
         (t.unknown===1?"1 entry has no amount.":t.unknown+" entries have no amount.") +
         ' Totals are incomplete.<small>Tap to fix</small></span><span aria-hidden="true" class="missing-chevron">›</span></button>'
       : "") +
-    '<div class="muted">After bill pay is income minus tracked bills, not an account balance.</div><div class="toolbar"><h2>Bills · ' +
+    '<div class="muted">After bill pay is income minus tracked bills, not an account balance.</div><div class="toolbar" id="bills-heading"><h2>Bills · ' +
     done.length +
     " / " +
     b.length +
@@ -302,7 +334,7 @@ function annual() {
     year +
     " · Annual ledger</h1>" +
     monthNav() +
-    '<div class="toolbar"><div class="group"><button class="primary" data-act="addbill">+ Bill</button><button data-act="addincome">+ Income</button></div><small>Tap an amount to edit; tap the status below to cycle.</small></div><div class="panel scroll annual-scroll" data-year="'+year+'" role="region" aria-label="Scrollable annual ledger" tabindex="0"><table class="matrix annual-matrix"><colgroup><col class="annual-name-col">'+MONTHS.map(()=>'<col class="annual-month-col">').join("")+'<col class="annual-total-col"></colgroup><thead><tr><th class="sticky" scope="col">Line item / Due</th>' +
+    '<div class="toolbar"><div class="group"><button class="primary" data-act="addbill">+ Bill</button><button data-act="addincome">+ Income</button></div><small>Tap an amount to edit; tap status to cycle or hold for more.</small></div><div class="panel scroll annual-scroll" data-year="'+year+'" role="region" aria-label="Scrollable annual ledger" tabindex="0"><table class="matrix annual-matrix"><colgroup><col class="annual-name-col">'+MONTHS.map(()=>'<col class="annual-month-col">').join("")+'<col class="annual-total-col"></colgroup><thead><tr><th class="sticky" scope="col">Line item / Due</th>' +
     MONTHS.map((n,m) => '<th scope="col" data-month="'+m+'"'+(m===month?' class="selected-month" aria-current="date"':'')+'>' + n.slice(0, 3).toUpperCase() + "</th>").join("") +
     '<th scope="col">Annual</th></tr></thead><tbody>' +
     rs
@@ -624,6 +656,7 @@ function wireAnnualTouch(s){
   s.addEventListener("click",e=>{if(e.detail!==0&&performance.now()<blockedUntil){e.preventDefault();e.stopPropagation();}},true);
 }
 function render({jumpToMonth=false}={}) {
+  cancelStatusHold();
   captureAnnualPosition();
   document.body.classList.toggle("light", theme === "light");
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f5e8d8" : "#29211e");
@@ -760,7 +793,7 @@ function cellEdit(id, m) {
       "number",
       'step="0.01" min="0"',
     ) +
-      '<p class="muted">Current status: '+esc(STATES[c.status])+'. Tap the status in the ledger to change it.</p>' +
+      '<p class="muted">Current status: '+esc(STATES[c.status])+'. Tap the status in the ledger to cycle; hold for all options.</p>' +
       fld(
         "paid",
         "Amount already paid (optional)",
@@ -1047,7 +1080,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.10//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.11//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
@@ -1088,6 +1121,60 @@ function exportICS() {
     "text/calendar;charset=utf-8",
   );
 }
+// A hold opens the menu without also cycling the status. Movement cancels
+// the hold (including the annual table's directional scrolling).
+let statusHold=null, statusHoldTimer=0, suppressHoldClick=false;
+function cancelStatusHold(){
+  if(statusHoldTimer)clearTimeout(statusHoldTimer);
+  statusHoldTimer=0;statusHold=null;
+}
+function openStatusMenu(id,m){
+  if(!db||failed||busy||dialog.open)return false;
+  const r=records().find(x=>x.id===id);
+  if(!r||!Number.isInteger(m)||m<0||m>11||!applies(r,m))return false;
+  const c=r.months[m];
+  onSubmit=null;
+  form.innerHTML='<h2>'+esc(r.name)+' · '+MONTHS[m]+'</h2><p class="muted">Choose payment status</p><div class="status-menu">'+
+    STATUS_MENU.map(s=>'<button type="button" class="status-choice '+s+'" data-act="statusChoose" data-id="'+esc(id)+'" data-m="'+m+'" data-status="'+s+'"'+(s===c.status?' aria-current="true"':'')+'><span class="status-swatch"></span><span>'+esc(STATES[s])+'</span>'+(s===c.status?'<span class="status-current">Current ✓</span>':'')+'</button>').join("")+
+    '</div><small>For a partial payment, enter the amount already paid in the amount editor.</small><button type="button" data-act="close">Cancel</button>';
+  dialog.showModal();
+  return true;
+}
+function statusTarget(e){return e.target?.closest?.('button[data-act="cycleStatus"]');}
+document.addEventListener("pointerdown",e=>{
+  cancelStatusHold();
+  suppressHoldClick=false;
+  const b=statusTarget(e);
+  if(!b||e.button!==0||e.isPrimary===false||busy||failed||dialog.open)return;
+  const hold={pointer:e.pointerId,x:e.clientX,y:e.clientY,button:b,year,id:b.dataset.id,m:Number(b.dataset.m)};
+  statusHold=hold;
+  statusHoldTimer=setTimeout(()=>{
+    statusHoldTimer=0;
+    if(statusHold!==hold||year!==hold.year||!hold.button.isConnected)return;
+    statusHold=null;
+    if(openStatusMenu(hold.id,hold.m))suppressHoldClick=true;
+  },500);
+},true);
+document.addEventListener("pointermove",e=>{
+  if(statusHold&&e.pointerId===statusHold.pointer&&Math.max(Math.abs(e.clientX-statusHold.x),Math.abs(e.clientY-statusHold.y))>=7)cancelStatusHold();
+},true);
+document.addEventListener("pointerup",cancelStatusHold,true);
+document.addEventListener("pointercancel",cancelStatusHold,true);
+document.addEventListener("touchstart",e=>{if(e.touches.length>1)cancelStatusHold();},{capture:true,passive:true});
+document.addEventListener("touchmove",e=>{
+  if(!statusHold)return;
+  const t=e.touches[0];
+  if(e.touches.length!==1||Math.max(Math.abs(t.clientX-statusHold.x),Math.abs(t.clientY-statusHold.y))>=7)cancelStatusHold();
+},{capture:true,passive:true});
+document.addEventListener("visibilitychange",cancelStatusHold);
+document.addEventListener("contextmenu",e=>{
+  const b=statusTarget(e);if(!b)return;
+  e.preventDefault();cancelStatusHold();
+  if(openStatusMenu(b.dataset.id,Number(b.dataset.m)))suppressHoldClick=true;
+});
+document.addEventListener("click",e=>{
+  if(suppressHoldClick&&e.detail!==0){suppressHoldClick=false;e.preventDefault();e.stopImmediatePropagation();}
+},true);
 document.addEventListener("click", (ev) => {
   let el = ev.target.closest("[data-act]");
   if (!el || (busy && !(statusWriting && el.dataset.act === "cycleStatus"))) return;
@@ -1125,6 +1212,17 @@ document.addEventListener("click", (ev) => {
       break;
     case "cycleStatus":
       cycleStatus(id,m);
+      break;
+    case "statusChoose":
+      if(!STATUS_MENU.includes(el.dataset.status))break;
+      dialog.close();
+      cycleStatus(id,m,el.dataset.status);
+      break;
+    case "outstanding":
+      hideCleared=true;
+      localStorage.setItem("reserve.hideCleared","true");
+      render();
+      $("#bills-heading")?.scrollIntoView({block:"start",behavior:"auto"});
       break;
     case "fixMissing":
       fixMissingAmounts();
@@ -1202,6 +1300,10 @@ document.addEventListener("click", (ev) => {
   }
 });
 document.addEventListener("keydown", (ev) => {
+  const b=statusTarget(ev);
+  if(b&&(ev.key==="ContextMenu"||(ev.shiftKey&&ev.key==="F10"))){
+    ev.preventDefault();openStatusMenu(b.dataset.id,Number(b.dataset.m));return;
+  }
   if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches(".line")) {
     ev.preventDefault();
     ev.target.click();
@@ -1319,14 +1421,16 @@ function renderStatusUpdate(id,m) {
     button?.focus({preventScroll:true});
   }
 }
-async function cycleStatus(id,m) {
+async function cycleStatus(id,m,requested=null) {
   if(!db || failed || dialog.open || (busy&&!statusWriting)) {
     if(failed) notice("Resolve unsaved changes before changing another status.");
     return;
   }
   const r=records().find(x=>x.id===id);
   if(!r || !Number.isInteger(m) || m<0 || m>11 || !applies(r,m))return;
-  r.months[m].status=nextStatus(r.months[m].status);
+  const next=requested===null?nextStatus(r.months[m].status):requested;
+  if(!STATUS_MENU.includes(next)||next===r.months[m].status)return;
+  r.months[m].status=next;
   statusGeneration++;
   renderStatusUpdate(id,m);
   if(statusWriting)return;
@@ -1571,7 +1675,7 @@ $("#import").onchange = async (e) => {
   }
 };
 async function sync() {
-  if (busy || dialog.open || failed || document.hidden || annualGestureActive) return;
+  if (busy || dialog.open || failed || document.hidden || annualGestureActive || statusHold) return;
   try {
     if (!db) {
       const value = await api("state");
@@ -1579,7 +1683,7 @@ async function sync() {
       return;
     }
     const v = await api("version");
-    if (busy || dialog.open || failed || annualGestureActive) return;
+    if (busy || dialog.open || failed || annualGestureActive || statusHold) return;
     if (v.commit !== commit) {
       updated = true;
       notice("New version available. Reload when you’re finished editing.");
@@ -1587,7 +1691,7 @@ async function sync() {
     }
     if (v.revision !== revision || !online) {
       const data = await api("state");
-      if (!busy && !dialog.open && !failed && !annualGestureActive && data.revision >= revision)
+      if (!busy && !dialog.open && !failed && !annualGestureActive && !statusHold && data.revision >= revision)
         install(data);
     } else if (tab === "settings") {
       const data = await api("system");

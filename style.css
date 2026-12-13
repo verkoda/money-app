@@ -809,3 +809,28 @@ dt {
     .annual-matrix .summary td.sticky{font-size:12px}
   }
 }
+
+/* v0.0.11 — reconciliation glance and status menu */
+@media screen {
+  .ledger-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ledger-metrics .still-due{grid-column:1/-1;display:grid;gap:10px;width:100%;text-align:left;white-space:normal;font-weight:400;padding:14px;color:var(--ink)}
+  .ledger-metrics .still-due strong{color:var(--status);font-size:clamp(25px,5vw,34px);line-height:1.16}
+  .still-due-top,.still-due-bottom{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .still-due-side{display:grid;gap:3px;text-align:right;font-size:12px}
+  .cleared-progress{color:var(--status);font-weight:650}
+  .still-due-bottom{font-size:12px;flex-wrap:wrap;color:var(--jade)}
+  .clear-progress-track{appearance:none;-webkit-appearance:none;display:block;width:100%;height:8px;border:none;border-radius:99px;overflow:hidden;background:var(--bg);color:#85db9a}
+  .clear-progress-track::-webkit-progress-bar{background:var(--bg);border-radius:99px}
+  .clear-progress-track::-webkit-progress-value{background:#85db9a;border-radius:99px}
+  .clear-progress-track::-moz-progress-bar{background:#85db9a;border-radius:99px}
+  .light .clear-progress-track::-webkit-progress-value{background:#34754e}
+  .light .clear-progress-track::-moz-progress-bar{background:#34754e}
+  .still-due-note{line-height:1.3}
+  #bills-heading{scroll-margin-top:60px}
+  .status-cycle{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+  .status-menu{display:grid;gap:8px}
+  .status-choice{display:flex;align-items:center;gap:10px;text-align:left;min-height:44px;background:var(--raised);color:var(--ink)}
+  .status-choice[aria-current="true"]{border-color:var(--status)}
+  .status-swatch{width:9px;height:9px;border-radius:50%;background:var(--status);flex-shrink:0}
+  .status-current{font-size:11px;margin-left:auto;color:var(--status)}
+}
