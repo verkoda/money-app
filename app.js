@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.2",
+const VERSION = "0.0.3",
   MONTHS = [
     "January",
     "February",
@@ -185,13 +185,22 @@ function stateLegend() {
     "</div>"
   );
 }
+const STATUS_CYCLE = ["unmarked","forecast","partial","pending","cleared","moved"];
+const STATUS_SHORT = {unmarked:"Unmarked",forecast:"Forecast",partial:"Partial",pending:"Pending",cleared:"Cleared",moved:"Moved"};
+function nextStatus(state) {
+  return STATUS_CYCLE[(STATUS_CYCLE.indexOf(state)+1)%STATUS_CYCLE.length];
+}
+function statusButton(r,m,compact=false) {
+  const state=r.months[m].status;
+  return '<button type="button" class="status-cycle '+state+(compact?' compact':'')+'" data-act="cycleStatus" data-id="'+esc(r.id)+'" data-m="'+m+'" aria-label="'+esc(r.name+' '+MONTHS[m]+': '+STATES[state]+'. Tap to change to '+STATES[nextStatus(state)])+'"><span aria-hidden="true">↻ </span>'+esc(compact?STATUS_SHORT[state]:STATES[state])+'</button>';
+}
 function line(r, m) {
   let c = r.months[m],
     state = c.status;
   return (
     '<div class="line ' +
     state +
-    '" role="button" tabindex="0" data-act="cell" data-id="' +
+    '" data-act="cell" data-id="' +
     r.id +
     '" data-m="' +
     m +
@@ -199,16 +208,15 @@ function line(r, m) {
     (c.date || r.day || "—") +
     '</div><div class="bar"></div><div><div>' +
     esc(r.name) +
-    '</div><div class="state">' +
-    esc(STATES[state]) +
+    '</div>' + statusButton(r,m) + '<div class="line-detail muted">' +
     (r.kind === "bill"
       ? (r.method === "auto" ? " · Auto" : "") +
         (!r.include ? " · Detail only" : "")
       : "") +
     (c.note ? " · Note" : "") +
-    '</div></div><div class="amount">' +
+    '</div></div><button type="button" class="amount amount-edit" data-act="cell" data-id="'+esc(r.id)+'" data-m="'+m+'" aria-label="'+esc('Edit '+r.name+' '+MONTHS[m]+' amount and details')+'">' +
     (c.amount === null ? "Unknown" : money(c.amount)) +
-    "</div></div>"
+    "</button></div>"
   );
 }
 function ledger() {
@@ -228,7 +236,7 @@ function ledger() {
     MONTHS[month] +
     " " +
     year +
-    '</h1><div class="eyebrow">Monthly ledger</div>' +
+    '</h1><div class="eyebrow">Monthly ledger · Tap a status to cycle</div>' +
     monthNav() +
     metrics(t) +
     (t.unknown
@@ -279,7 +287,7 @@ function annual() {
               m +
               '">' +
               (c.amount === null ? "?" : c.amount.toFixed(2)) +
-              "</button>"
+              "</button>" + statusButton(r,m,true)
             : "—") +
           "</td>",
       )
@@ -292,7 +300,7 @@ function annual() {
     year +
     " · Annual ledger</h1>" +
     monthNav() +
-    '<div class="toolbar"><div class="group"><button class="primary" data-act="addbill">+ Bill</button><button data-act="addincome">+ Income</button></div><small>Select a cell to edit its value and status.</small></div><div class="panel scroll"><table class="matrix"><thead><tr><th class="sticky">Line item / Due</th>' +
+    '<div class="toolbar"><div class="group"><button class="primary" data-act="addbill">+ Bill</button><button data-act="addincome">+ Income</button></div><small>Tap an amount to edit; tap the status below to cycle.</small></div><div class="panel scroll"><table class="matrix"><thead><tr><th class="sticky">Line item / Due</th>' +
     MONTHS.map((n) => "<th>" + n.slice(0, 3).toUpperCase() + "</th>").join("") +
     "<th>Annual</th></tr></thead><tbody>" +
     rs
@@ -615,9 +623,7 @@ function cellEdit(id, m) {
       "number",
       'step="0.01" min="0"',
     ) +
-      '<label>Payment status<select name="status">' +
-      opts(STATES, c.status) +
-      "</select></label>" +
+      '<p class="muted">Current status: '+esc(STATES[c.status])+'. Tap the status in the ledger to change it.</p>' +
       fld(
         "paid",
         "Amount already paid (optional)",
@@ -639,7 +645,6 @@ function cellEdit(id, m) {
       '">Edit line item settings</button>',
     (f) => {
       c.amount = num(f.get("amount"));
-      c.status = f.get("status");
       c.paid = num(f.get("paid"));
       c.date = num(f.get("date"));
       c.note = f.get("note");
@@ -834,7 +839,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.2//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.3//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
@@ -877,7 +882,7 @@ function exportICS() {
 }
 document.addEventListener("click", (ev) => {
   let el = ev.target.closest("[data-act]");
-  if (!el || busy) return;
+  if (!el || (busy && !(statusWriting && el.dataset.act === "cycleStatus"))) return;
   let a = el.dataset.act,
     id = el.dataset.id,
     m = Number(el.dataset.m);
@@ -909,6 +914,9 @@ document.addEventListener("click", (ev) => {
       break;
     case "newyear":
       newYear();
+      break;
+    case "cycleStatus":
+      cycleStatus(id,m);
       break;
     case "cell":
       cellEdit(id, m);
@@ -945,7 +953,7 @@ document.addEventListener("click", (ev) => {
       render();
       break;
     case "print":
-      location.assign("/calendar/" + year + "/" + (month + 1) + ".pdf");
+      prepareCalendarPDF();
       break;
     case "ics":
       exportICS();
@@ -982,6 +990,7 @@ document.addEventListener("keydown", (ev) => {
   }
 });
 document.addEventListener("change", (ev) => {
+  if (busy && ["year","month"].includes(ev.target.id)) {render();return;}
   if (ev.target.id === "year") {
     year = Number(ev.target.value);
     render();
@@ -1078,6 +1087,90 @@ function settings() {
 }
 let dirty = false,
   failed = false;
+let statusWriting = false, statusGeneration = 0;
+function renderStatusUpdate(id,m) {
+  const scroller=document.querySelector(".matrix")?.parentElement;
+  const x=scroller?.scrollLeft||0,y=scroller?.scrollTop||0;
+  const active=document.activeElement;
+  const restore=active?.dataset?.act==="cycleStatus";
+  render();
+  const nextScroller=document.querySelector(".matrix")?.parentElement;
+  if(nextScroller){nextScroller.scrollLeft=x;nextScroller.scrollTop=y;}
+  if(restore) {
+    const button=Array.from(document.querySelectorAll('[data-act="cycleStatus"]')).find(el=>el.dataset.id===id&&Number(el.dataset.m)===m);
+    button?.focus({preventScroll:true});
+  }
+}
+async function cycleStatus(id,m) {
+  if(!db || failed || dialog.open || (busy&&!statusWriting)) {
+    if(failed) notice("Resolve unsaved changes before changing another status.");
+    return;
+  }
+  const r=records().find(x=>x.id===id);
+  if(!r || !Number.isInteger(m) || m<0 || m>11 || !applies(r,m))return;
+  r.months[m].status=nextStatus(r.months[m].status);
+  statusGeneration++;
+  renderStatusUpdate(id,m);
+  if(statusWriting)return;
+  statusWriting=true;busy=true;
+  notice("Saving status…");
+  try{
+    while(true){
+      const sent=statusGeneration;
+      const value=await api("save",{data:convert(db,true)});
+      revision=value.revision;
+      if(sent===statusGeneration){
+        const scroll=document.querySelector(".matrix")?.parentElement;
+        const x=scroll?.scrollLeft||0,y=scroll?.scrollTop||0;
+        const active=document.activeElement;
+        const focusId=active?.dataset?.act==="cycleStatus"?active.dataset.id:null;
+        const focusMonth=active?.dataset?.m;
+        install(value);
+        const next=document.querySelector(".matrix")?.parentElement;
+        if(next){next.scrollLeft=x;next.scrollTop=y;}
+        if(focusId)Array.from(document.querySelectorAll('[data-act="cycleStatus"]')).find(el=>el.dataset.id===focusId&&el.dataset.m===focusMonth)?.focus({preventScroll:true});
+        break;
+      }
+      // Later taps are still in the local document. Persist them against the acknowledged revision.
+    }
+  }catch(e){
+    failed=true;
+    notice("Status changes not confirmed. "+e.message+" Export JSON in Settings before reloading if needed.");
+    renderStatusUpdate(id,m);
+  }finally{
+    statusWriting=false;busy=false;
+  }
+}
+async function prepareCalendarPDF() {
+  if(failed){notice("Resolve unsaved changes before exporting a calendar.");return;}
+  const y=year,m=month+1;
+  const name="RESERVE-"+y+"-"+String(m).padStart(2,"0")+".pdf";
+  onSubmit=null;
+  form.innerHTML='<h2>Export calendar PDF</h2><p class="muted">'+MONTHS[m-1]+' '+y+' · Landscape Letter</p><div id="pdf-actions" class="pdf-actions"><p role="status">Preparing PDF…</p></div><button type="button" data-act="close">Done / Back to calendar</button>';
+  dialog.showModal();
+  const panel=$("#pdf-actions");
+  const stillOpen=()=>dialog.open&&form.contains(panel);
+  try {
+    const res=await fetch("/calendar/"+y+"/"+m+".pdf",{cache:"no-store",credentials:"same-origin"});
+    if(!res.ok||(res.headers.get("content-type")||"").split(";")[0].trim().toLowerCase()!=="application/pdf")throw Error("PDF unavailable. Check connection and try again.");
+    const blob=await res.blob();
+    if(!stillOpen())return;
+    const file=new File([blob],name,{type:"application/pdf"});
+    const url=URL.createObjectURL(file);
+    dialog.addEventListener("close",()=>setTimeout(()=>URL.revokeObjectURL(url),30000),{once:true});
+    panel.innerHTML='<p role="status" id="pdf-message">PDF ready. Share a copy to print, send or save it.</p><button type="button" class="primary" id="pdf-share">Share / Print PDF</button><a class="pdf-download" id="pdf-download" download>Download PDF</a>';
+    const share=panel.querySelector("#pdf-share"),download=panel.querySelector("#pdf-download"),message=panel.querySelector("#pdf-message");
+    download.href=url;download.download=name;
+    let supported=false;
+    try{supported=typeof navigator.share==="function"&&typeof navigator.canShare==="function"&&navigator.canShare({files:[file]});}catch(e){}
+    if(!supported){share.hidden=true;message.textContent="File sharing is unavailable in this browser. Download the PDF, then open it in Files or Safari to share or print.";}
+    share.onclick=()=>{
+      try{
+        navigator.share({files:[file]}).then(()=>{message.textContent="PDF shared. Tap Done to return.";}).catch(e=>{if(e.name!=="AbortError")message.textContent="Sharing unavailable. Use Download PDF, then share or print the saved file.";});
+      }catch(e){message.textContent="Sharing unavailable. Use Download PDF, then share or print the saved file.";}
+    };
+  }catch(e){if(stillOpen())panel.innerHTML='<p role="status">'+esc(e.message)+'</p>';}
+}
 function notice(message) {
   $("#alert").textContent = message;
   if (updated && !busy && !failed && !dialog.open) {
