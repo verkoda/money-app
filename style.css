@@ -739,3 +739,6 @@ dt {
 
 /* Compact bill creation */
 #bill-repeat[hidden]{display:none!important}.bill-advanced{border-top:1px solid var(--line);padding-top:10px}.bill-advanced summary{cursor:pointer;min-height:36px;line-height:36px;color:var(--muted)}.bill-advanced[open] summary{margin-bottom:8px}.bill-advanced>label{margin-bottom:10px}
+
+/* Actionable ledger completeness advisory */
+.missing-advisory{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;text-align:left;cursor:pointer;border-left:3px solid var(--gold);min-height:44px}.missing-advisory small,.missing-list small{display:block;margin-top:3px;color:var(--muted);font-size:12px}.missing-advisory small{color:var(--ink)}.missing-chevron{font-size:25px;color:var(--gold);line-height:1}.missing-list{display:grid;gap:8px}.missing-list button{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;min-height:44px}
