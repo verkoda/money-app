@@ -736,3 +736,6 @@ dt {
 
 /* Income scheduling */
 .pay-schedule{display:grid;gap:10px}.pay-schedule-row{border-bottom:1px solid var(--line);padding:0 0 10px}.pay-schedule-row label{display:grid;grid-template-columns:minmax(0,1fr) minmax(118px,42%);align-items:center;gap:12px;color:var(--ink)}.pay-schedule-row select{min-height:44px;width:100%}.pay-schedule-row small{display:block;margin-top:4px}
+
+/* Compact bill creation */
+#bill-repeat[hidden]{display:none!important}.bill-advanced{border-top:1px solid var(--line);padding-top:10px}.bill-advanced summary{cursor:pointer;min-height:36px;line-height:36px;color:var(--muted)}.bill-advanced[open] summary{margin-bottom:8px}.bill-advanced>label{margin-bottom:10px}
