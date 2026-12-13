@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.5",
+const VERSION = "0.0.6",
   MONTHS = [
     "January",
     "February",
@@ -717,8 +717,54 @@ function addIncome() {
   const submit=form.querySelector('button[type="submit"]');
   if(submit)submit.textContent="Add income";
 }
+function addBill() {
+  if(failed){notice("Resolve unsaved changes before adding a bill.");return;}
+  const selectedYear=year, selectedMonth=month;
+  modal("Add bill",
+    '<p class="muted">'+MONTHS[selectedMonth]+' '+selectedYear+'</p>'+
+    fld("name","Bill name","","text",'required maxlength="90" placeholder="e.g. Electric"')+
+    fld("amount","Amount ($)","","number",'min="0" max="9999999999.99" step="0.01" inputmode="decimal" placeholder="Unknown if blank"')+
+    fld("day","Due day (optional)","","number",'min="1" max="31" step="1" inputmode="numeric" placeholder="e.g. 18"')+
+    '<label>Frequency<select name="annual">'+opts({monthly:"Monthly",...Object.fromEntries(MONTHS.map((n,i)=>[i,"Annual · "+n]))},"monthly")+'</select></label>'+
+    '<label class="check" id="bill-repeat"><input type="checkbox" name="repeat"> Repeat this amount through December</label>'+
+    '<small id="bill-schedule-help">The amount applies to the selected month. Repeating fills later months as forecasts.</small>'+
+    '<details class="bill-advanced"><summary>More options</summary>'+
+    '<label>Payment method<select name="method">'+opts({manual:"Manual",auto:"Automatic",card:"Credit card",other:"Other"},"manual")+'</select></label>'+
+    '<label class="check"><input type="checkbox" name="debt"> Debt payment</label>'+
+    '<label class="check"><input type="checkbox" name="include" checked> Include in Gross Bills</label>'+
+    '</details>',
+    f=>{
+      if(year!==selectedYear||month!==selectedMonth)throw Error("Month changed. Reopen Add bill.");
+      const name=String(f.get("name")||"").trim(), raw=f.get("amount"), amount=num(raw), day=num(f.get("day"));
+      const schedule=f.get("annual"), annualMonth=schedule==="monthly"?null:Number(schedule);
+      const method=f.get("method");
+      if(!name||name.length>90||/[\u0000-\u001f\u007f]/.test(name))throw Error("Enter a bill name.");
+      if(amount!==null&&(!Number.isFinite(amount)||amount<0||amount>9999999999.99||Math.abs(amount*100-Math.round(amount*100))>0.0001))throw Error("Enter a valid dollar amount or leave it blank.");
+      if(day!==null&&(!Number.isInteger(day)||day<1||day>31))throw Error("Due day must be 1–31.");
+      if(schedule===null||schedule===""||(annualMonth!==null&&(!Number.isInteger(annualMonth)||annualMonth<0||annualMonth>11)))throw Error("Invalid bill frequency.");
+      if(!["manual","auto","card","other"].includes(method))throw Error("Invalid payment method.");
+      const target=row(name,day,null,{kind:"bill",annualMonth,method,debt:f.has("debt"),include:f.has("include")});
+      if(annualMonth!==null){
+        target.months[annualMonth]={...blank(),amount,status:amount!==null&&annualMonth!==selectedMonth?"forecast":"unmarked"};
+      }else{
+        target.months[selectedMonth]={...blank(),amount,status:"unmarked"};
+        if(amount!==null&&f.has("repeat"))for(let m=selectedMonth+1;m<12;m++)target.months[m]={...blank(),amount,status:"forecast"};
+      }
+      records().push(target);
+    });
+  const submit=form.querySelector('button[type="submit"]');
+  if(submit)submit.textContent="Add bill";
+  const frequency=form.querySelector('select[name="annual"]'), repeat=form.querySelector('#bill-repeat'), help=form.querySelector('#bill-schedule-help');
+  if(frequency&&repeat&&help)frequency.addEventListener("change",()=>{
+    const monthly=frequency.value==="monthly";
+    repeat.hidden=!monthly;
+    const checkbox=repeat.querySelector("input");if(checkbox)checkbox.disabled=!monthly;
+    help.textContent=monthly?"The amount applies to the selected month. Repeating fills later months as forecasts.":"The amount applies only to "+MONTHS[Number(frequency.value)]+".";
+  });
+}
 function rowEdit(kind, id) {
   if(kind==="income"&&!id){addIncome();return;}
+  if(kind==="bill"&&!id){addBill();return;}
   let r = id ? records().find((x) => x.id === id) : null;
   if (dialog.open) {
     if (dirty && !confirm("Discard the unsaved cell edit?")) return;
@@ -906,7 +952,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.5//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.6//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
