@@ -1,0 +1,7 @@
+[Unit]
+After=network-online.target
+[Service]
+Type=oneshot
+Nice=10
+ExecStart=/usr/bin/python3 -B /usr/local/lib/reserve/deploy.py
+TimeoutStartSec=600

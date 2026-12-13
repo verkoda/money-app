@@ -1,0 +1,19 @@
+[Unit]
+ConditionPathExists=/etc/reserve/link.env
+After=reserve.service
+[Service]
+User=reserve
+WorkingDirectory=/opt/reserve/current
+EnvironmentFile=/etc/reserve/link.env
+LoadCredential=google.json:/etc/reserve/google.json
+ExecStart=/usr/bin/python3 -B link.py
+Restart=on-failure
+RestartSec=30
+UMask=0077
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/reserve
+ProtectHome=yes
+NoNewPrivileges=yes
+[Install]
+WantedBy=multi-user.target

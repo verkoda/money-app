@@ -1,0 +1,1290 @@
+"use strict";
+const VERSION = "0.0.2-rc.1",
+  MONTHS = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+  ],
+  STATES = {
+    unmarked: "Unmarked",
+    cleared: "Paid in full & cleared",
+    partial: "Partially paid",
+    pending: "Paid in full & pending",
+    moved: "Moved to 2nd account",
+    forecast: "Forecasted amount",
+  },
+  TABS = [
+    ["ledger", "Ledger"],
+    ["annual", "Annual"],
+    ["calendar", "Calendar"],
+    ["debt", "Debt"],
+    ["trends", "Trends"],
+    ["settings", "Settings"],
+  ];
+const now = new Date(),
+  uid = () =>
+    globalThis.crypto?.randomUUID?.() ||
+    Date.now().toString(36) + Math.random().toString(36).slice(2),
+  blank = () => ({
+    amount: null,
+    status: "unmarked",
+    note: "",
+    paid: null,
+    date: null,
+  }),
+  cells = () => Array.from({ length: 12 }, blank);
+function row(name, day, amount, opts = {}) {
+  const r = {
+    id: uid(),
+    name,
+    day,
+    kind: opts.kind || "bill",
+    method: opts.method || "manual",
+    annualMonth: opts.annualMonth ?? null,
+    include: opts.include !== false,
+    debt: !!opts.debt,
+    notes: "",
+    months: cells(),
+  };
+  for (let i = 0; i < 12; i++)
+    if (r.annualMonth === null || r.annualMonth === i)
+      r.months[i] = {
+        ...blank(),
+        amount: amount,
+        status: amount === null ? "unmarked" : "forecast",
+      };
+  return r;
+}
+let db,
+  revision,
+  commit,
+  system,
+  year = now.getFullYear(),
+  month = now.getMonth(),
+  tab = "ledger",
+  agenda = false,
+  hideCleared = false,
+  busy = false,
+  online = false,
+  updated = false,
+  theme = localStorage.getItem("reserve.theme") || "dark";
+const $ = (s) => document.querySelector(s),
+  esc = (s) =>
+    String(s ?? "").replace(
+      /[&<>"']/g,
+      (c) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[c],
+    ),
+  money = (n) =>
+    n === null || n === undefined
+      ? "—"
+      : Number(n).toLocaleString("en-US", {
+          style: "currency",
+          currency: "USD",
+        }),
+  num = (n) => (n === null || n === "" ? null : Number(n)),
+  cents = (n) => Math.round((Number(n) || 0) * 100),
+  sum = (a) => a.reduce((s, n) => s + cents(n), 0) / 100,
+  records = () => db.years[year].rows,
+  applies = (r, m) => r.annualMonth === null || r.annualMonth === m,
+  amount = (r, m) => (applies(r, m) ? r.months[m].amount : null);
+function totals(y, m, actual = false) {
+  const rs = db.years[y].rows.filter(
+      (r) => applies(r, m) && (!actual || r.months[m].status !== "forecast"),
+    ),
+    b = rs.filter((r) => r.kind === "bill" && r.include),
+    income = sum(
+      rs.filter((r) => r.kind === "income").map((r) => amount(r, m)),
+    ),
+    bills = sum(b.map((r) => amount(r, m))),
+    debt = sum(b.filter((r) => r.debt).map((r) => amount(r, m)));
+  return {
+    income,
+    bills,
+    debt,
+    after: (cents(income) - cents(bills)) / 100,
+    unknown: rs.filter(
+      (r) => (r.include || r.kind === "income") && amount(r, m) === null,
+    ).length,
+    forecast: b.filter(
+      (r) => r.months[m].status === "forecast" && amount(r, m) !== null,
+    ).length,
+  };
+}
+function monthNav() {
+  return (
+    '<div class="toolbar no-print"><div class="group"><button data-act="prev" aria-label="Previous month">‹</button><select id="month">' +
+    MONTHS.map(
+      (n, i) =>
+        '<option value="' +
+        i +
+        '" ' +
+        (i === month ? "selected" : "") +
+        ">" +
+        n +
+        "</option>",
+    ).join("") +
+    '</select><button data-act="next" aria-label="Next month">›</button></div><div class="group"><select id="year">' +
+    Object.keys(db.years)
+      .sort()
+      .reverse()
+      .map(
+        (y) =>
+          "<option " +
+          (Number(y) === year ? "selected" : "") +
+          ">" +
+          y +
+          "</option>",
+      )
+      .join("") +
+    '</select><button data-act="newyear">+ Year</button></div></div>'
+  );
+}
+function metrics(t) {
+  return (
+    '<div class="metrics">' +
+    [
+      ["Gross pay", t.income],
+      ["Gross bills", t.bills],
+      ["After bill pay", t.after],
+      ["Debt payments", t.debt],
+    ]
+      .map(
+        (x) =>
+          '<div class="metric"><small>' +
+          x[0] +
+          "</small><strong>" +
+          money(x[1]) +
+          "</strong></div>",
+      )
+      .join("") +
+    "</div>"
+  );
+}
+function stateLegend() {
+  return (
+    '<div class="legend">' +
+    Object.entries(STATES)
+      .map(([k, v]) => '<span class="' + k + '">● ' + v + "</span>")
+      .join("") +
+    "</div>"
+  );
+}
+function line(r, m) {
+  let c = r.months[m],
+    state = c.status;
+  return (
+    '<div class="line ' +
+    state +
+    '" role="button" tabindex="0" data-act="cell" data-id="' +
+    r.id +
+    '" data-m="' +
+    m +
+    '"><div class="day">' +
+    (c.date || r.day || "—") +
+    '</div><div class="bar"></div><div><div>' +
+    esc(r.name) +
+    '</div><div class="state">' +
+    esc(STATES[state]) +
+    (r.kind === "bill"
+      ? (r.method === "auto" ? " · Auto" : "") +
+        (!r.include ? " · Detail only" : "")
+      : "") +
+    (c.note ? " · Note" : "") +
+    '</div></div><div class="amount">' +
+    (c.amount === null ? "Unknown" : money(c.amount)) +
+    "</div></div>"
+  );
+}
+function ledger() {
+  let t = totals(year, month),
+    rs = records()
+      .filter((r) => applies(r, month))
+      .sort(
+        (a, b) =>
+          (a.months[month].date || a.day || 99) -
+          (b.months[month].date || b.day || 99),
+      ),
+    b = rs.filter((r) => r.kind === "bill"),
+    i = rs.filter((r) => r.kind === "income"),
+    done = b.filter((r) => r.months[month].status === "cleared");
+  return (
+    "<h1>" +
+    MONTHS[month] +
+    " " +
+    year +
+    '</h1><div class="eyebrow">Monthly ledger</div>' +
+    monthNav() +
+    metrics(t) +
+    (t.unknown
+      ? '<div class="notice">' +
+        t.unknown +
+        " entries have no amount. Totals are incomplete.</div>"
+      : "") +
+    '<div class="muted">After bill pay is income minus tracked bills, not an account balance.</div><div class="toolbar"><h2>Bills · ' +
+    done.length +
+    " / " +
+    b.length +
+    ' cleared</h2><div class="group"><button data-act="collapse">' +
+    (hideCleared ? "Show" : "Hide") +
+    ' cleared</button><button class="primary" data-act="addbill">+ Bill</button></div></div><div class="panel ledger">' +
+    (b
+      .filter((r) => !hideCleared || r.months[month].status !== "cleared")
+      .map((r) => line(r, month))
+      .join("") || '<p class="empty">No items to show.</p>') +
+    '</div><div class="toolbar"><h2>Income</h2><button data-act="addincome">+ Income</button></div><div class="panel ledger">' +
+    (i.map((r) => line(r, month)).join("") ||
+      '<p class="empty">No income recorded.</p>') +
+    "</div>" +
+    stateLegend()
+  );
+}
+function annual() {
+  let rs = records(),
+    ts = MONTHS.map((_, m) => totals(year, m));
+  const matrixRow = (r) =>
+    '<tr><td class="sticky"><button data-act="row" data-id="' +
+    r.id +
+    '">' +
+    esc(r.name) +
+    "</button><br><small>" +
+    (r.day ? "Due " + r.day : "No due date") +
+    (r.annualMonth !== null ? " · " + MONTHS[r.annualMonth].slice(0, 3) : "") +
+    "</small></td>" +
+    r.months
+      .map(
+        (c, m) =>
+          "<td>" +
+          (applies(r, m)
+            ? '<button class="' +
+              c.status +
+              '" data-act="cell" data-id="' +
+              r.id +
+              '" data-m="' +
+              m +
+              '">' +
+              (c.amount === null ? "?" : c.amount.toFixed(2)) +
+              "</button>"
+            : "—") +
+          "</td>",
+      )
+      .join("") +
+    "<td>" +
+    money(sum(r.months.map((c, m) => amount(r, m)))) +
+    "</td></tr>";
+  return (
+    "<h1>" +
+    year +
+    " · Annual ledger</h1>" +
+    monthNav() +
+    '<div class="toolbar"><div class="group"><button class="primary" data-act="addbill">+ Bill</button><button data-act="addincome">+ Income</button></div><small>Select a cell to edit its value and status.</small></div><div class="panel scroll"><table class="matrix"><thead><tr><th class="sticky">Line item / Due</th>' +
+    MONTHS.map((n) => "<th>" + n.slice(0, 3).toUpperCase() + "</th>").join("") +
+    "<th>Annual</th></tr></thead><tbody>" +
+    rs
+      .filter((r) => r.kind === "bill")
+      .sort((a, b) => (a.day || 99) - (b.day || 99))
+      .map(matrixRow)
+      .join("") +
+    rs
+      .filter((r) => r.kind === "income")
+      .map(matrixRow)
+      .join("") +
+    [
+      ["Gross pay", "income"],
+      ["Gross bills", "bills"],
+      ["Total debt payments", "debt"],
+      ["After bill pay", "after"],
+    ]
+      .map(
+        ([n, k]) =>
+          '<tr class="summary"><td class="sticky">' +
+          n +
+          "</td>" +
+          ts.map((t) => "<td>" + money(t[k]) + "</td>").join("") +
+          "<td>" +
+          money(sum(ts.map((t) => t[k]))) +
+          "</td></tr>",
+      )
+      .join("") +
+    "</tbody></table></div>" +
+    stateLegend() +
+    '<div class="notice">Annual sums include all 12 months; blank amounts are unknown, not confirmed zero. Forecasts remain labeled.</div>'
+  );
+}
+function calendarEvents() {
+  return records()
+    .filter((r) => applies(r, month))
+    .map((r) => ({ r, c: r.months[month], d: r.months[month].date || r.day }))
+    .sort(
+      (a, b) => (a.d || 99) - (b.d || 99) || a.r.name.localeCompare(b.r.name),
+    );
+}
+function event(x) {
+  return (
+    '<button class="event ' +
+    (x.r.kind === "income" ? "income " : "") +
+    x.c.status +
+    '" data-act="cell" data-id="' +
+    x.r.id +
+    '" data-m="' +
+    month +
+    '">' +
+    esc(x.r.name) +
+    "<span>" +
+    esc(STATES[x.c.status]) +
+    " · " +
+    money(x.c.amount) +
+    (x.c.status === "cleared"
+      ? " ✓"
+      : x.c.status === "forecast"
+        ? " · est."
+        : "") +
+    (!x.r.include && x.r.kind === "bill" ? " · detail" : "") +
+    "</span></button>"
+  );
+}
+function calendar() {
+  let t = totals(year, month),
+    ev = calendarEvents(),
+    first = new Date(year, month, 1).getDay(),
+    last = new Date(year, month + 1, 0).getDate(),
+    days = Math.ceil((first + last) / 7) * 7,
+    undated = ev.filter((x) => !x.d || x.d > last),
+    b = ev.filter((x) => x.r.kind === "bill" && x.r.include),
+    cleared = sum(
+      b.filter((x) => x.c.status === "cleared").map((x) => x.c.amount),
+    ),
+    remaining = (cents(t.bills) - cents(cleared)) / 100;
+  let cal =
+    '<div class="calendar-scroll"><div class="cal">' +
+    ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
+      .map((d) => '<div class="weekday">' + d + "</div>")
+      .join("") +
+    Array.from({ length: days }, (_, i) => {
+      let d = i - first + 1,
+        valid = d >= 1 && d <= last;
+      return (
+        '<div class="date ' +
+        (!valid
+          ? "outside"
+          : year === now.getFullYear() &&
+              month === now.getMonth() &&
+              d === now.getDate()
+            ? "today"
+            : "") +
+        '">' +
+        (valid
+          ? "<small>" +
+            d +
+            "</small>" +
+            ev
+              .filter((x) => x.d === d)
+              .map(event)
+              .join("")
+          : "") +
+        "</div>"
+      );
+    }).join("") +
+    "</div></div>";
+  return (
+    "<h1>" +
+    MONTHS[month] +
+    " " +
+    year +
+    ' · Bill calendar</h1><div class="eyebrow">Household schedule</div>' +
+    monthNav() +
+    '<div class="toolbar no-print"><div class="group"><button class="' +
+    (!agenda ? "active" : "") +
+    '" data-act="grid">Month</button><button class="' +
+    (agenda ? "active" : "") +
+    '" data-act="agenda">Agenda</button></div><div class="group"><button data-act="ics">Export .ICS</button><button class="primary" data-act="print">Export PDF</button></div></div><div class="metrics">' +
+    [
+      ["Tracked bills", t.bills],
+      ["Cleared", cleared],
+      ["Not cleared (full scheduled amounts)", remaining],
+      ["Unknown amounts", t.unknown],
+    ]
+      .map(
+        ([n, v], i) =>
+          '<div class="metric"><small>' +
+          n +
+          "</small><strong>" +
+          (i === 3 ? v : money(v)) +
+          "</strong></div>",
+      )
+      .join("") +
+    "</div>" +
+    (agenda
+      ? '<div class="panel ledger">' +
+        ev.map((x) => line(x.r, month)).join("") +
+        "</div>"
+      : cal) +
+    (undated.length
+      ? '<div class="panel"><h2>Date needed / outside month</h2>' +
+        undated.map(event).join("") +
+        "</div>"
+      : "") +
+    '<div class="panel">' +
+    stateLegend() +
+    '<small>✓ cleared · est. forecast · — unknown amount. Detail items are not included in tracked bills. Partial payments are not subtracted from the not-cleared scheduled total.</small></div><div class="print-only">RESERVE · ' +
+    VERSION +
+    " · " +
+    (db.demo ? "DEMO DATA" : "Household calendar") +
+    "</div>"
+  );
+}
+function debt() {
+  return (
+    '<h1>Debt tracker</h1><div class="eyebrow">Balances and payment records</div><div class="toolbar"><button class="primary" data-act="adddebt">+ Account</button></div><div class="metrics">' +
+    [
+      ["Total balance", sum(db.debts.map((d) => d.balance))],
+      ["Monthly payment", sum(db.debts.map((d) => d.payment))],
+    ]
+      .map(
+        (x) =>
+          '<div class="metric"><small>' +
+          x[0] +
+          "</small><strong>" +
+          money(x[1]) +
+          "</strong></div>",
+      )
+      .join("") +
+    '</div><div class="panel">' +
+    (db.debts.length
+      ? db.debts
+          .map(
+            (d) =>
+              '<div class="toolbar"><div><h2>' +
+              esc(d.name) +
+              "</h2><small>" +
+              money(d.balance) +
+              " balance · " +
+              money(d.payment) +
+              " monthly · " +
+              (d.apr ?? "—") +
+              "% APR" +
+              " · " +
+              money(d.limit) +
+              " limit · " +
+              money(
+                d.limit == null || d.balance == null
+                  ? null
+                  : d.limit - d.balance,
+              ) +
+              " available" +
+              (d.limit > 0 && d.balance != null
+                ? " · " +
+                  ((100 * d.balance) / d.limit).toFixed(1) +
+                  "% utilization"
+                : "") +
+              "</small><details><summary>Balance history</summary>" +
+              d.history
+                .map(([date, v]) => date + " · " + money(v))
+                .join("<br>") +
+              '</details></div><button data-act="debtedit" data-id="' +
+              d.id +
+              '">Edit</button></div>',
+          )
+          .join("")
+      : '<p class="muted">Add balances manually. Debt payments in the ledger remain separate from balances.</p>') +
+    "</div>"
+  );
+}
+function trends() {
+  return (
+    '<h1>Historical averages</h1><div class="notice">Averages include months with recorded numeric values in the relevant category; forecasts are excluded. Open entries may still be unpaid.</div><div class="panel scroll"><table class="matrix"><thead><tr><th class="sticky">Year</th><th>Avg income</th><th>Avg bills</th><th>Avg after bills</th></tr></thead><tbody>' +
+    Object.keys(db.years)
+      .sort()
+      .reverse()
+      .map((y) => {
+        let ts = MONTHS.map((_, m) => totals(y, m, true)),
+          rs = db.years[y].rows,
+          has = (m, k) =>
+            rs.some(
+              (r) =>
+                applies(r, m) &&
+                r.months[m].status !== "forecast" &&
+                r.kind === k &&
+                (k === "income" || r.include) &&
+                amount(r, m) !== null,
+            ),
+          avg = (k, filter) => {
+            let a = ts.filter((t, m) => filter(m)).map((t) => t[k]);
+            return a.length ? sum(a) / a.length : null;
+          };
+        return (
+          '<tr><td class="sticky">' +
+          y +
+          "</td><td>" +
+          money(avg("income", (m) => has(m, "income"))) +
+          "</td><td>" +
+          money(avg("bills", (m) => has(m, "bill"))) +
+          "</td><td>" +
+          money(avg("after", (m) => has(m, "income") && has(m, "bill"))) +
+          "</td></tr>"
+        );
+      })
+      .join("") +
+    "</tbody></table></div>" +
+    patterns()
+  );
+}
+function render() {
+  document.body.classList.toggle("light", theme === "light");
+  $("#nav").innerHTML = TABS.map(
+    ([k, n]) =>
+      '<button data-act="tab" data-id="' +
+      k +
+      '" class="' +
+      (k === tab ? "active" : "") +
+      '">' +
+      n +
+      "</button>",
+  ).join("");
+  $("#app").innerHTML =
+    (db.demo
+      ? '<div class="notice no-print">DEMO MODE · fictional financial data</div>'
+      : "") + { ledger, annual, calendar, debt, trends, settings }[tab]();
+}
+const dialog = $("#editor"),
+  form = $("#form");
+let onSubmit = null;
+function modal(title, body, fn) {
+  onSubmit = fn;
+  form.innerHTML =
+    "<h2>" +
+    title +
+    "</h2>" +
+    body +
+    '<div class="toolbar"><button type="button" data-act="close">Cancel</button><button class="primary" type="submit">Save</button></div>';
+  dialog.showModal();
+}
+function fld(name, label, value = "", type = "text", extra = "") {
+  return (
+    "<label>" +
+    label +
+    '<input name="' +
+    name +
+    '" type="' +
+    type +
+    '" value="' +
+    esc(value) +
+    '" ' +
+    extra +
+    "></label>"
+  );
+}
+function opts(obj, selected) {
+  return Object.entries(obj)
+    .map(
+      ([k, v]) =>
+        '<option value="' +
+        esc(k) +
+        '" ' +
+        (String(k) === String(selected) ? "selected" : "") +
+        ">" +
+        esc(v) +
+        "</option>",
+    )
+    .join("");
+}
+function cellEdit(id, m) {
+  let r = records().find((x) => x.id === id),
+    c = r.months[m];
+  modal(
+    esc(r.name) + " · " + MONTHS[m],
+    fld(
+      "amount",
+      "Amount ($); blank = unknown",
+      c.amount ?? "",
+      "number",
+      'step="0.01" min="0"',
+    ) +
+      '<label>Payment status<select name="status">' +
+      opts(STATES, c.status) +
+      "</select></label>" +
+      fld(
+        "paid",
+        "Amount already paid (optional)",
+        c.paid ?? "",
+        "number",
+        'step="0.01" min="0"',
+      ) +
+      fld(
+        "date",
+        "Day override (optional)",
+        c.date ?? "",
+        "number",
+        'min="1" max="31"',
+      ) +
+      '<label>Note<textarea name="note" rows="3">' +
+      esc(c.note) +
+      '</textarea></label><button type="button" data-act="row" data-id="' +
+      id +
+      '">Edit line item settings</button>',
+    (f) => {
+      c.amount = num(f.get("amount"));
+      c.status = f.get("status");
+      c.paid = num(f.get("paid"));
+      c.date = num(f.get("date"));
+      c.note = f.get("note");
+    },
+  );
+}
+function rowEdit(kind, id) {
+  let r = id ? records().find((x) => x.id === id) : null;
+  if (dialog.open) {
+    if (dirty && !confirm("Discard the unsaved cell edit?")) return;
+    dialog.close();
+    dirty = false;
+  }
+  let k = r?.kind || kind;
+  modal(
+    r ? "Edit line item" : k === "income" ? "Add income" : "Add bill",
+    fld("name", "Name", r?.name || "", "text", 'required maxlength="90"') +
+      fld(
+        "day",
+        "Due day (blank = not scheduled)",
+        r?.day ?? "",
+        "number",
+        'min="1" max="31"',
+      ) +
+      '<label>Schedule<select name="annual">' +
+      opts(
+        {
+          monthly: "Monthly",
+          ...Object.fromEntries(MONTHS.map((n, i) => [i, "Annual · " + n])),
+        },
+        r?.annualMonth ?? "monthly",
+      ) +
+      "</select></label>" +
+      (k === "bill"
+        ? '<label>Payment method<select name="method">' +
+          opts(
+            {
+              manual: "Manual",
+              auto: "Automatic",
+              card: "Credit card",
+              other: "Other",
+            },
+            r?.method || "manual",
+          ) +
+          '</select></label><label class="check"><input type="checkbox" name="include" ' +
+          (!r || r.include ? "checked" : "") +
+          '> Include in Gross Bills</label><label class="check"><input type="checkbox" name="debt" ' +
+          (r?.debt ? "checked" : "") +
+          "> Count in Total Debt payments</label>"
+        : "") +
+      '<label>Line item notes<textarea name="notes">' +
+      esc(r?.notes || "") +
+      "</textarea></label>" +
+      (!r
+        ? fld(
+            "amount",
+            "Initial amount (optional)",
+            "",
+            "number",
+            'min="0" step="0.01"',
+          ) +
+          '<label class="check"><input type="checkbox" name="repeat" checked> Apply amount to scheduled months as forecast</label>'
+        : '<button type="button" class="danger" data-act="deleteRow" data-id="' +
+          id +
+          '">Delete this line item for ' +
+          year +
+          "</button>"),
+    (f) => {
+      let a = f.get("annual") === "monthly" ? null : Number(f.get("annual")),
+        target = r || row(f.get("name"), num(f.get("day")), null, { kind: k });
+      Object.assign(target, {
+        name: f.get("name").trim(),
+        day: num(f.get("day")),
+        annualMonth: a,
+        notes: f.get("notes"),
+        method: f.get("method") || "manual",
+        include: k === "income" || f.has("include"),
+        debt: f.has("debt"),
+      });
+      if (!r) {
+        let v = num(f.get("amount"));
+        if (v !== null) {
+          for (let i = 0; i < 12; i++)
+            if (applies(target, i) && (f.has("repeat") || i === month))
+              target.months[i] = { ...blank(), amount: v, status: "forecast" };
+        }
+        records().push(target);
+      }
+    },
+  );
+}
+function debtEdit(id) {
+  let d = db.debts.find((x) => x.id === id);
+  modal(
+    d ? "Edit debt account" : "Add debt account",
+    fld("name", "Account name", d?.name || "", "text", "required") +
+      fld(
+        "balance",
+        "Balance",
+        d?.balance ?? "",
+        "number",
+        'min="0" step=".01" required',
+      ) +
+      fld(
+        "payment",
+        "Monthly payment",
+        d?.payment ?? "",
+        "number",
+        'min="0" step=".01"',
+      ) +
+      fld(
+        "limit",
+        "Credit limit (optional)",
+        d?.limit ?? "",
+        "number",
+        'min="0" step=".01"',
+      ) +
+      fld(
+        "apr",
+        "APR % (optional)",
+        d?.apr ?? "",
+        "number",
+        'min="0" step=".01"',
+      ) +
+      (d
+        ? '<button type="button" data-act="deleteDebt" class="danger" data-id="' +
+          id +
+          '">Delete account</button>'
+        : ""),
+    (f) => {
+      let target = d || { id: uid(), history: [] };
+      Object.assign(target, {
+        name: f.get("name").trim(),
+        balance: num(f.get("balance")),
+        payment: num(f.get("payment")),
+        limit: num(f.get("limit")),
+        apr: num(f.get("apr")),
+      });
+      if (!d) db.debts.push(target);
+    },
+  );
+}
+function newYear() {
+  modal(
+    "Create a year",
+    fld(
+      "year",
+      "Year",
+      Math.max(...Object.keys(db.years).map(Number)) + 1,
+      "number",
+      'required min="1900" max="2200"',
+    ) +
+      '<label class="check"><input name="copy" type="checkbox" checked> Carry current year scheduled values forward as forecasts</label>',
+    (f) => {
+      let y = Number(f.get("year"));
+      if (db.years[y]) throw Error("That year already exists.");
+      let rs = f.has("copy")
+        ? records().map((r) => ({
+            ...r,
+            id: uid(),
+            months: r.months.map((c, m) => ({
+              ...blank(),
+              amount: applies(r, m) ? c.amount : null,
+              status:
+                applies(r, m) && c.amount !== null ? "forecast" : "unmarked",
+            })),
+          }))
+        : [];
+      db.years[y] = { rows: rs };
+      year = y;
+    },
+  );
+}
+function download(name, data, type) {
+  let a = document.createElement("a"),
+    url = URL.createObjectURL(new Blob([data], { type }));
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function exportICS() {
+  let e = (s) =>
+      String(s)
+        .replace(/\\/g, "\\\\")
+        .replace(/\r?\n/g, "\\n")
+        .replace(/,/g, "\\,")
+        .replace(/;/g, "\\;"),
+    pad = (n) => String(n).padStart(2, "0"),
+    stamp = new Date().toISOString().replace(/[-:]/g, "").split(".")[0] + "Z",
+    end = new Date(year, month + 1, 0).getDate(),
+    out = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//RESERVE//Calendar 0.0.2-rc.1//EN",
+      "CALSCALE:GREGORIAN",
+    ];
+  calendarEvents()
+    .filter((x) => x.d && x.d <= end)
+    .forEach((x) => {
+      out.push(
+        "BEGIN:VEVENT",
+        "UID:" + x.r.id + "-" + year + "-" + pad(month + 1) + "@reserve.local",
+        "DTSTAMP:" + stamp,
+        "DTSTART;VALUE=DATE:" + year + pad(month + 1) + pad(x.d),
+        "SUMMARY:" + e(x.r.name + " · " + money(x.c.amount)),
+        "DESCRIPTION:" +
+          e(STATES[x.c.status] + (!x.r.include ? " · Detail only" : "")),
+        "END:VEVENT",
+      );
+    });
+  out.push("END:VCALENDAR");
+  const fold = (line) => {
+    let parts = [],
+      part = "",
+      bytes = 0;
+    for (const ch of line) {
+      let size = new TextEncoder().encode(ch).length;
+      if (bytes + size > 75) {
+        parts.push(part);
+        part = " ";
+        bytes = 1;
+      }
+      part += ch;
+      bytes += size;
+    }
+    parts.push(part);
+    return parts.join("\r\n");
+  };
+  download(
+    "reserve-" + year + "-" + pad(month + 1) + ".ics",
+    out.map(fold).join("\r\n") + "\r\n",
+    "text/calendar;charset=utf-8",
+  );
+}
+document.addEventListener("click", (ev) => {
+  let el = ev.target.closest("[data-act]");
+  if (!el || busy) return;
+  let a = el.dataset.act,
+    id = el.dataset.id,
+    m = Number(el.dataset.m);
+  switch (a) {
+    case "tab":
+      tab = id;
+      render();
+      window.scrollTo(0, 0);
+      break;
+    case "prev":
+      if (month > 0) {
+        month--;
+        render();
+      } else if (db.years[year - 1]) {
+        year--;
+        month = 11;
+        render();
+      }
+      break;
+    case "next":
+      if (month < 11) {
+        month++;
+        render();
+      } else if (db.years[year + 1]) {
+        year++;
+        month = 0;
+        render();
+      }
+      break;
+    case "newyear":
+      newYear();
+      break;
+    case "cell":
+      cellEdit(id, m);
+      break;
+    case "row":
+      rowEdit(null, id);
+      break;
+    case "addbill":
+      rowEdit("bill");
+      break;
+    case "addincome":
+      rowEdit("income");
+      break;
+    case "close":
+      dialog.close();
+      break;
+    case "deleteRow":
+      if (confirm("Delete all 12 months for this line item?")) {
+        db.years[year].rows = records().filter((r) => r.id !== id);
+        dialog.close();
+        save();
+      }
+      break;
+    case "collapse":
+      hideCleared = !hideCleared;
+      render();
+      break;
+    case "grid":
+      agenda = false;
+      render();
+      break;
+    case "agenda":
+      agenda = true;
+      render();
+      break;
+    case "print":
+      location.assign("/calendar/" + year + "/" + (month + 1) + ".pdf");
+      break;
+    case "ics":
+      exportICS();
+      break;
+    case "adddebt":
+      debtEdit();
+      break;
+    case "debtedit":
+      debtEdit(id);
+      break;
+    case "deleteDebt":
+      if (confirm("Delete this account record?")) {
+        db.debts = db.debts.filter((d) => d.id !== id);
+        dialog.close();
+        save();
+      }
+      break;
+    case "export":
+      download(
+        "reserve-backup.json",
+        JSON.stringify(convert(db, true), null, 2),
+        "application/json",
+      );
+      break;
+    case "import":
+      $("#import").click();
+      break;
+  }
+});
+document.addEventListener("keydown", (ev) => {
+  if ((ev.key === "Enter" || ev.key === " ") && ev.target.matches(".line")) {
+    ev.preventDefault();
+    ev.target.click();
+  }
+});
+document.addEventListener("change", (ev) => {
+  if (ev.target.id === "year") {
+    year = Number(ev.target.value);
+    render();
+  }
+  if (ev.target.id === "month") {
+    month = Number(ev.target.value);
+    render();
+  }
+});
+function convert(data, toCents = false) {
+  const d = structuredClone(data),
+    value = (v) => (v == null ? null : toCents ? Math.round(v * 100) : v / 100);
+  for (const o of Object.values(d.years))
+    for (const r of o.rows)
+      for (const c of r.months) {
+        c.amount = value(c.amount);
+        c.paid = value(c.paid);
+      }
+  for (const b of d.debts) {
+    for (const k of ["balance", "limit", "payment"]) b[k] = value(b[k]);
+    b.history = b.history.map(([date, v]) => [date, value(v)]);
+  }
+  return d;
+}
+function patterns() {
+  return (
+    "<h2>Utility spending · " +
+    year +
+    "</h2>" +
+    monthNav() +
+    '<div class="panel scroll"><table class="matrix"><thead><tr><th class="sticky">Monthly bills</th>' +
+    MONTHS.map((m) => "<th>" + m.slice(0, 3) + "</th>").join("") +
+    "</tr></thead><tbody>" +
+    records()
+      .filter((r) => r.kind === "bill" && r.include)
+      .sort(
+        (a, b) =>
+          Number(/water|electric|gas|utility|power|sewer/i.test(b.name)) -
+          Number(/water|electric|gas|utility|power|sewer/i.test(a.name)),
+      )
+      .map(
+        (r) =>
+          '<tr><td class="sticky">' +
+          esc(r.name) +
+          "</td>" +
+          r.months
+            .map(
+              (c, m) =>
+                "<td>" +
+                (applies(r, m)
+                  ? money(c.amount) + (c.status === "forecast" ? " est." : "")
+                  : "") +
+                "</td>",
+            )
+            .join("") +
+          "</tr>",
+      )
+      .join("") +
+    "</tbody></table></div>"
+  );
+}
+function settings() {
+  const date = (s) => (s ? new Date(s).toLocaleString() : "None verified"),
+    fresh = (s) => s && Date.now() - Date.parse(s) < 150000;
+  let info = [
+    ["Core", "v" + VERSION + " · " + commit.slice(0, 12)],
+    ["Server", online ? "Connected" : "Unavailable"],
+    ["SQLite", online ? "Quick check passed at last load" : "Unknown"],
+    ["Database revision", revision],
+    [
+      "USB free",
+      system.usb == null
+        ? "Unavailable"
+        : (system.usb / 2 ** 30).toFixed(2) + " GiB",
+    ],
+    ["Last backup attempt", system.backup.result || "Unknown"],
+    ["Verified RESERVE backup", date(system.backup.verified)],
+    ["Verified FORGE backup", date(system.forge.verified)],
+    [
+      "Auto deployment",
+      fresh(system.deploy.checked) ? system.deploy.result : "No recent check",
+    ],
+    ["Last activation", date(system.deploy.activated)],
+    [
+      "RESERVE Link",
+      fresh(system.link.checked) ? system.link.state : "No recent heartbeat",
+    ],
+  ];
+  return (
+    '<h1>Settings</h1><div class="panel"><h2>Data & recovery</h2><div class="toolbar"><button data-act="import" class="primary">Preview import</button><a href="/template.csv" download>CSV template</a><a href="/ledger.csv" download>Ledger CSV</a><button data-act="export">Export JSON</button></div><p class="muted">CSV, XLSX or RESERVE JSON. Files may contain private financial data. Keep them secure.</p></div><div class="panel"><h2>System</h2><dl>' +
+    info.map(([k, v]) => "<dt>" + k + "</dt><dd>" + esc(v) + "</dd>").join("") +
+    "</dl></div><small>RESERVE · Dakoda Baker</small>"
+  );
+}
+let dirty = false,
+  failed = false;
+function notice(message) {
+  $("#alert").textContent = message;
+}
+async function api(path, body) {
+  const opts = body
+    ? {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Reserve": "1" },
+        body: JSON.stringify({ ...body, revision }),
+      }
+    : {};
+  const res = await fetch("/api/" + path, { ...opts, cache: "no-store" }),
+    value = await res.json();
+  if (!res.ok)
+    throw Error(value.error || "Access denied or service unavailable");
+  return value;
+}
+function install(value) {
+  revision = value.revision;
+  db = convert(value.data);
+  if (!db.years[year]) year = Number(Object.keys(db.years).sort().at(-1));
+  if (value.system) system = value.system;
+  if (value.commit) commit = value.commit;
+  online = true;
+  failed = false;
+  notice("");
+  render();
+}
+async function save() {
+  if (busy) return;
+  busy = true;
+  notice("Saving…");
+  try {
+    const value = await api("save", { data: convert(db, true) });
+    dirty = false;
+    dialog.close();
+    install(value);
+  } catch (e) {
+    failed = true;
+    notice("Unsaved changes. " + e.message);
+    alert(
+      e.message +
+        " Your local edits have not been confirmed. Export JSON in Settings before reloading if needed.",
+    );
+    render();
+  } finally {
+    busy = false;
+  }
+}
+form.addEventListener("input", () => (dirty = true));
+form.addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (busy) return;
+  try {
+    onSubmit(new FormData(form));
+    save();
+  } catch (err) {
+    alert(err.message);
+  }
+});
+dialog.addEventListener("close", () => (dirty = false));
+dialog.addEventListener("cancel", (e) => {
+  if (busy) e.preventDefault();
+});
+window.addEventListener("beforeunload", (e) => {
+  if (dirty || failed || busy) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
+$("#theme").onclick = () => {
+  theme = theme === "light" ? "dark" : "light";
+  localStorage.setItem("reserve.theme", theme);
+  if (db) render();
+};
+$("#import").onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f || busy || failed) return;
+  busy = true;
+  try {
+    if (f.size > 10000000) throw Error("Upload limit is 10 MB");
+    const file = await new Promise((resolve, reject) => {
+      let reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(",")[1]);
+      reader.onerror = reject;
+      reader.readAsDataURL(f);
+    });
+    const body = {
+      file,
+      ext: f.name.split(".").pop().toLowerCase(),
+      policy: "review",
+    };
+    async function review() {
+      busy = true;
+      try {
+        const { report: r, token } = await api("preview", body);
+        if (dialog.open) dialog.close();
+        modal(
+          "Import preview · " + r.count,
+          "<p>Amounts in cents. Review every warning before applying changes.</p>" +
+            ["errors", "warnings", "conflicts", "items"]
+              .map((k) =>
+                r[k].length
+                  ? "<details " +
+                    (k === "items" ? "" : "open") +
+                    "><summary>" +
+                    k +
+                    " · " +
+                    r[k].length +
+                    "</summary><pre>" +
+                    esc(
+                      r[k]
+                        .map((v) =>
+                          typeof v === "string" ? v : JSON.stringify(v),
+                        )
+                        .join("\n"),
+                    ) +
+                    "</pre></details>"
+                  : "",
+              )
+              .join("") +
+            (r.conflicts.length
+              ? '<select id="policy">' +
+                opts(
+                  {
+                    review: "Resolve conflicts…",
+                    skip: "Skip existing entries",
+                    replace: "Replace matching entries",
+                  },
+                  body.policy,
+                ) +
+                "</select>"
+              : ""),
+          () => {},
+        );
+        const button = form.querySelector("[type=submit]");
+        button.type = "button";
+        button.disabled = !r.ready;
+        button.textContent =
+          body.ext === "json" ? "Back up & replace ledger" : "Back up & import";
+        button.onclick = async () => {
+          if (busy) return;
+          busy = true;
+          button.disabled = true;
+          try {
+            const value = await api("import", { ...body, token });
+            dialog.close();
+            install(value);
+            notice("Imported " + r.count + " entries · revision " + revision);
+          } catch (err) {
+            alert(err.message);
+          } finally {
+            busy = false;
+            button.disabled = false;
+          }
+        };
+        if ($("#policy"))
+          $("#policy").onchange = (e) => {
+            body.policy = e.target.value;
+            review();
+          };
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        busy = false;
+      }
+    }
+    await review();
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    busy = false;
+  }
+};
+async function sync() {
+  if (busy || dialog.open || failed || document.hidden) return;
+  try {
+    if (!db) {
+      const value = await api("state");
+      if (!db) install(value);
+      return;
+    }
+    const v = await api("version");
+    if (busy || dialog.open || failed) return;
+    if (v.commit !== commit) {
+      updated = true;
+      notice("New version available. Reload when you’re finished editing.");
+      return;
+    }
+    if (v.revision !== revision || !online) {
+      const data = await api("state");
+      if (!busy && !dialog.open && !failed && data.revision >= revision)
+        install(data);
+    } else if (tab === "settings") {
+      const data = await api("system");
+      if (!busy && !dialog.open && !failed && tab === "settings") {
+        system = data.system;
+        render();
+      }
+    }
+  } catch (e) {
+    online = false;
+    notice("Connection unavailable. Showing last loaded records.");
+    if (db && tab === "settings" && !dialog.open) render();
+  }
+}
+sync();
+setInterval(sync, 5000);
+document.addEventListener("visibilitychange", sync);

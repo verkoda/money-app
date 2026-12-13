@@ -1,0 +1,6 @@
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/lib/reserve/backup.py import
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=120

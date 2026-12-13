@@ -1,0 +1,19 @@
+[Unit]
+Description=RESERVE Core
+After=network.target
+[Service]
+User=reserve
+WorkingDirectory=/opt/reserve/current
+EnvironmentFile=/etc/reserve/server.env
+ExecStart=/usr/bin/python3 -B server.py
+Restart=on-failure
+RestartSec=5
+UMask=0077
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/reserve
+ProtectHome=yes
+NoNewPrivileges=yes
+MemoryMax=240M
+[Install]
+WantedBy=multi-user.target

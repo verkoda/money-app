@@ -1,0 +1,223 @@
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from contextlib import closing
+import base64, json, os, re, socket, shutil, mimetypes, datetime as dt, hashlib
+from core import connect, read, write, guard, check, Conflict, DB
+from transfer import preview, export
+from calendar_pdf import generate
+
+ROOT = Path(__file__).resolve().parent
+VERSION = (ROOT / "VERSION").read_text().split()[0]
+STATE = Path(os.environ.get("RESERVE_STATE", "/opt/reserve"))
+
+
+def load(p):
+    try:
+        return json.loads(p.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def system():
+    mount = Path(os.environ.get("RESERVE_MOUNT", "/mnt/household"))
+    free = None
+    try:
+        device = Path("/dev/disk/by-uuid") / (STATE / "uuid").read_text().strip()
+        if mount.is_mount() and mount.stat().st_dev == device.stat().st_rdev:
+            free = shutil.disk_usage(mount).free
+    except OSError:
+        pass
+    return dict(
+        usb=free,
+        backup=load(STATE / "reserve-backup.json"),
+        forge=load(STATE / "forge-backup.json"),
+        deploy=load(STATE / "deploy.json"),
+        link=load(DB.parent / "link.json"),
+    )
+
+
+def backup():
+    if "RESERVE_STATE" in os.environ:
+        import subprocess
+
+        subprocess.run(
+            ["/usr/bin/python3", "-B", str(STATE / "ops/backup.py"), "import"],
+            check=True,
+            timeout=120,
+        )
+        return
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(120)
+        s.connect("/run/reserve-import.sock")
+        if s.makefile().readline().strip() != "verified":
+            raise OSError()
+
+
+def mutate(db, path, body):
+    rev, d = read(db)
+    guard(rev, body["revision"])
+    if path == "/api/save":
+        new = body["data"]
+        check(set(d["years"]) <= set(new["years"]), "Missing historical year")
+        old = {b["id"]: b for b in d["debts"]}
+        for b in new["debts"]:
+            previous = old.get(b["id"], {})
+            b["history"] = previous.get("history", [])
+            if previous.get("balance") != b["balance"]:
+                b["history"].append([dt.date.today().isoformat(), b["balance"]])
+    else:
+        raw = base64.b64decode(body["file"], validate=True)
+        new, report = preview(d, raw, body["ext"], body["policy"])
+        token = hashlib.sha256(
+            raw + json.dumps([body["policy"], body["ext"], rev]).encode()
+        ).hexdigest()
+        if path == "/api/preview":
+            return dict(report=report, token=token)
+        check(
+            report["ready"] and body["token"] == token, "Preview must be resolved first"
+        )
+        backup()
+    with db:
+        db.execute("begin immediate")
+        guard(read(db)[0], rev)
+        if path == "/api/import":
+            db.execute(
+                "insert into imports values(?,?,?)", (rev + 1, raw, json.dumps(report))
+            )
+        revision = write(db, rev, new)
+    return dict(revision=revision, data=new)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send(self, body, kind="application/json", status=200):
+        if type(body) != bytes:
+            body = json.dumps(body, allow_nan=False).encode()
+        self.send_response(status)
+        for k, v in {
+            "Content-Type": kind,
+            "Content-Length": str(len(body)),
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+        }.items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def process(self):
+        path = self.path
+        post = self.command == "POST"
+        h = self.headers
+        host = self.server.host
+        health = path == "/health" and not post and h.get("Host") == "127.0.0.1:8775"
+        if not health:
+            if (
+                h.get_all("Host") != [host]
+                or h.get_all("Tailscale-User-Login") != [self.server.owner]
+                or h.get("Sec-Fetch-Site") == "cross-site"
+                or (post or "Origin" in h)
+                and h.get_all("Origin") != ["https://" + host]
+                or post
+                and (
+                    h.get("X-Reserve") != "1"
+                    or h.get_content_type() != "application/json"
+                )
+            ):
+                return self.send({}, status=403)
+            if (STATE / "maintenance").exists():
+                return self.send(dict(error="Updating"), status=503)
+        if path == "/":
+            path = "/index.html"
+        if not post and re.fullmatch(
+            r"/(index\.html|style\.css|app\.js|manifest\.webmanifest|assets/(reserve-icon\.svg|icon-(180|192|512)\.png))",
+            path,
+        ):
+            return self.send(
+                (ROOT / path[1:]).read_bytes(),
+                mimetypes.guess_type(path)[0] or "application/manifest+json",
+            )
+        with closing(connect(self.server.database)) as db:
+            info = dict(commit=ROOT.name, version=VERSION)
+            if post and path in ("/api/save", "/api/import", "/api/preview"):
+                size = int(h["Content-Length"])
+                check(0 < size <= 16000000, "File too large")
+                body = json.loads(self.rfile.read(size))
+                return self.send(mutate(db, path, body))
+            if post:
+                return self.send({}, status=404)
+            if path == "/api/version":
+                return self.send(
+                    dict(
+                        **info,
+                        revision=db.execute("select revision from ledger").fetchone()[0]
+                    )
+                )
+            if health or path in ("/api/system", "/api/state"):
+                check(
+                    db.execute("pragma quick_check").fetchone() == ("ok",),
+                    "Integrity failure",
+                )
+                if health:
+                    return self.send(info)
+                rev, d = read(db)
+                return self.send(
+                    dict(
+                        **info,
+                        revision=rev,
+                        system=system(),
+                        data=d if path.endswith("state") else None
+                    )
+                )
+            if path in ("/ledger.csv", "/template.csv"):
+                return self.send(
+                    export(read(db)[1] if path == "/ledger.csv" else None),
+                    "text/csv; charset=utf-8",
+                )
+            match = re.fullmatch(r"/calendar/(\d{4})/(1[012]|[1-9])\.pdf", path)
+            if match:
+                return self.send(
+                    generate(read(db)[1], int(match[1]), int(match[2]) - 1),
+                    "application/pdf",
+                )
+            self.send({}, status=404)
+
+    def do_GET(self):
+        self.connection.settimeout(130)
+        try:
+            self.process()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Conflict:
+            self.send(
+                dict(error="Another device saved first. Reload before reapplying."),
+                status=409,
+            )
+        except ValueError as e:
+            self.send(dict(error=str(e)[:180]), status=400)
+        except (KeyError, IndexError, TypeError, AttributeError):
+            self.send(dict(error="Check required fields and file format."), status=400)
+        except Exception as e:
+            print(type(e).__name__, flush=True)
+            self.send(
+                dict(error="Request failed. Check database, upload and backup status."),
+                status=503,
+            )
+
+    do_POST = do_GET
+
+
+def serve(host, owner, database=DB, port=8775):
+    check(host and owner)
+    s = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    s.host = host
+    s.owner = owner
+    s.database = database
+    return s
+
+
+if __name__ == "__main__":
+    serve(os.environ["HOST"], os.environ["OWNER"]).serve_forever()

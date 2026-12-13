@@ -1,0 +1,222 @@
+import datetime as dt, io, json, tempfile, unittest, uuid, threading, http.client, base64
+from pathlib import Path
+from unittest.mock import patch
+import openpyxl
+from openpyxl.styles import PatternFill
+from core import (
+    row,
+    migrate,
+    connect,
+    read,
+    write,
+    guard,
+    Conflict,
+    validate,
+    summary,
+    prototype,
+)
+from server import serve, mutate
+from transfer import preview, export
+from calendar_pdf import generate
+from link import process
+from ops.backup import retain, snapshot
+
+
+class Core(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "test.db"
+        migrate(self.path)
+        migrate(self.path)
+        self.db = connect(self.path)
+        self.addCleanup(self.db.close)
+        self.rev, self.d = read(self.db)
+        self.y = next(iter(self.d["years"]))
+        self.rs = self.d["years"][self.y]["rows"]
+
+    def test_ledger(self):
+        for name, v in [
+            ("Apple TV+", 1299),
+            ("Apple Card", 30000),
+            ("Water", 0),
+            ("Fitbod", 500),
+            ("Pay", 100000),
+            ("Supplement", 10000),
+            ("Detail", 100),
+            ("Renewal", 4000),
+        ]:
+            r = row(name, "income" if name in ("Pay", "Supplement") else "bill")
+            self.rs.append(r)
+            r["debt"] = name == "Apple Card"
+            r["include"] = name != "Detail"
+            if name == "Renewal":
+                r["annualMonth"] = 11
+            for m in range(12):
+                if r["annualMonth"] in (None, m):
+                    r["months"][m]["amount"] = v
+        self.d["years"]["2020"] = dict(rows=[])
+        self.assertEqual(summary(self.d, "2020", 0)["bills"], 0)
+        self.assertEqual(
+            sum(summary(self.d, self.y, i)["bills"] for i in range(12)),
+            31799 * 12 + 4000,
+        )
+        self.assertEqual(
+            summary(self.d, self.y, 0),
+            dict(
+                bills=31799,
+                income=110000,
+                after=78201,
+                debt=30000,
+                unknown=0,
+                forecast=0,
+            ),
+        )
+        self.rs[2]["months"][0]["amount"] = None
+        self.assertEqual(summary(self.d, self.y, 0)["unknown"], 1)
+        self.assertEqual(write(self.db, 0, self.d), 1)
+        with self.assertRaises(Conflict):
+            write(self.db, 0, self.d)
+        dst = self.path.with_suffix(".bak")
+        snapshot(self.path, dst)
+        from contextlib import closing
+
+        with closing(connect(dst)) as restored:
+            self.assertEqual(read(restored), (1, self.d))
+        self.assertEqual(
+            preview(self.d, json.dumps(self.d).encode(), "json", "review")[0], self.d
+        )
+
+    def test_csv(self):
+        csv = (
+            export()
+            + b"2024,2,Water,bill,0,29,cleared,,,,test\n2024,3,Water,bill,,2,forecast\n"
+        )
+        d, r = preview(self.d, csv, "csv", "review")
+        self.assertTrue(r["ready"], r)
+        self.assertEqual(summary(d, 2024, 1)["unknown"], 0)
+        self.assertEqual(summary(d, 2024, 2)["unknown"], 1)
+        self.assertFalse(preview(d, csv, "csv", "review")[1]["ready"])
+        self.assertFalse(preview(d, csv, "csv", "skip")[1]["ready"])
+        self.assertTrue(preview(d, csv, "csv", "replace")[1]["ready"])
+        self.assertFalse(
+            preview(d, csv.replace(b",0,", b",1.003,"), "csv", "replace")[1]["ready"]
+        )
+        self.assertFalse(
+            preview(d, csv + b"2024,2,Water,bill,2\n", "csv", "replace")[1]["ready"]
+        )
+        b = dict(
+            file=base64.b64encode(csv).decode(), policy="review", revision=0, ext="csv"
+        )
+        b["token"] = mutate(self.db, "/api/preview", b)["token"]
+        with patch("server.backup", side_effect=OSError), self.assertRaises(OSError):
+            mutate(self.db, "/api/import", b)
+        with patch("server.backup"), patch(
+            "server.write", side_effect=ValueError
+        ), self.assertRaises(ValueError):
+            mutate(self.db, "/api/import", b)
+        self.assertEqual(
+            self.db.execute("select count(*) from imports").fetchone()[0], 0
+        )
+        with patch("server.backup"):
+            self.assertEqual(mutate(self.db, "/api/import", b)["revision"], 1)
+
+    def test_workbook(self):
+        f = io.BytesIO()
+        w = openpyxl.Workbook()
+        s = w.active
+        s.title = "2024 Bills"
+        s.append(["Bill", "Due", "January", "February", "Total"])
+        s.append(["Water", 3, 0, 20, 21])
+        s["D2"].fill = PatternFill("solid", fgColor="FF00FF")
+        s["D2"].comment = openpyxl.comments.Comment("note", "Test")
+        s.append(["Paycheck", 2, 700, 700, 1400])
+        s.append(["Gross Bills", None, 0, 22])
+        s = w.create_sheet("CC Tracker")
+        s.append(["Account", "Balance", "Limit"])
+        s.append(["Card", 100, 900])
+        w.create_sheet("Averages")
+        w.save(f)
+        d, r = preview(self.d, f.getvalue(), "xlsx", "review")
+        self.assertTrue(r["ready"], r)
+        self.assertIn("mismatch", str(r))
+        c = d["years"]["2024"]["rows"][0]["months"][1]
+        self.assertEqual(
+            (c["amount"], c["status"], c["note"]), (2000, "partial", "note")
+        )
+        self.assertEqual(d["debts"][0]["balance"], 10000)
+        self.assertEqual(summary(d, 2024, 1)["income"], 70000)
+
+    def test_link(self):
+        def cmd(a, p, rev):
+            return [
+                str(uuid.uuid4()),
+                "reserve-link/1",
+                a,
+                json.dumps(dict(year=int(self.y), month=12, **p)),
+                rev,
+                "2026-12-12T05:00:00Z",
+            ]
+
+        add = cmd("add_bill", dict(name="Water", day=3, amount=100), 0)
+        first = process(self.db, add)
+        self.assertEqual(first[1], "saved")
+        self.assertEqual(process(self.db, add), first)
+        self.assertEqual(
+            process(
+                self.db,
+                cmd("status", dict(name="Water", status="cleared", amount=8556), 1),
+            )[2],
+            2,
+        )
+        self.assertEqual(process(self.db, cmd("summary", {}, 1))[5], "stale revision")
+        self.assertEqual(process(self.db, cmd("summary", {}, 2))[1], "read")
+        self.assertEqual(process(self.db, cmd("delete", {}, 2))[1], "rejected")
+        self.assertEqual(process(self.db, ["bad"])[1], "rejected")
+        rev, d = read(self.db)
+        d["years"][self.y]["rows"].append(row("Water"))
+        write(self.db, rev, d)
+        self.assertEqual(
+            process(self.db, cmd("amount", dict(name="Water", amount=0), 3))[5],
+            "ambiguous or missing",
+        )
+
+    def test_http(self):
+        s = serve("host:8443", "test", self.path, 0)
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+
+        def get(path, method="GET", **headers):
+            c = http.client.HTTPConnection(*s.server_address)
+            c.request(method, path, headers={"Host": "host:8443", **headers})
+            r = c.getresponse()
+            body = r.read()
+            c.close()
+            self.assertIn("no-store", r.getheader("Cache-Control"))
+            return r.status, body
+
+        h = {"Tailscale-User-Login": "test"}
+        self.assertEqual(get("/api/state")[0], 403)
+        self.assertEqual(get("/api/state", **h)[0], 200)
+        self.assertEqual(get("/api/save", "POST", Origin="https://evil", **h)[0], 403)
+        self.assertTrue(
+            get("/calendar/" + self.y + "/1.pdf", **h)[1].startswith(b"%PDF")
+        )
+
+    def test_rotation(self):
+        names = [
+            (dt.date(2024, 1, 1) + dt.timedelta(days=i)).strftime("%Y%m%d")
+            for i in range(365)
+        ]
+        kept = retain(names)
+        self.assertTrue(set(names[-7:]) <= kept)
+        self.assertEqual(len({n[:6] for n in kept}), 6)
+        self.assertEqual(retain(names[:1]), set(names[:1]))
+
+    def test_busy(self):
+        for i in range(50):
+            r = row("Long fictional subscription " + str(i))
+            r["day"] = 3
+            self.rs.append(r)
+        self.assertTrue(generate(self.d, int(self.y), 0).startswith(b"%PDF"))
