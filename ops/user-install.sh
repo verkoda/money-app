@@ -25,7 +25,7 @@ if ! test -d repository.git; then
 fi
 if ! test -f config/github; then ssh-keygen -q -t ed25519 -N '' -C reserve-read -f config/github; fi
 for job in deploy backup; do
- sed 's/timers.target/timers.target/' "../reserve-install/reserve-$job.timer" > "$units/reserve-$job.timer"
+ cat "../reserve-install/reserve-$job.timer" > "$units/reserve-$job.timer"
  cat > "$units/reserve-$job.service" <<EOF
 [Unit]
 ConditionPathExists=!/opt/reserve/current
@@ -56,7 +56,20 @@ MemoryMax=240M
 [Install]
 WantedBy=default.target
 EOF
+cat > "$units/reserve-mount.service" <<EOF
+[Unit]
+ConditionPathExists=!/opt/reserve/current
+[Service]
+Type=oneshot
+EnvironmentFile=$base/config/server.env
+ExecStart=/usr/bin/python3 -B $base/ops/backup.py mount
+TimeoutStartSec=25
+[Install]
+WantedBy=default.target
+EOF
 systemctl --user daemon-reload
+loginctl --no-ask-password enable-linger "$(id -un)"
+systemctl --user enable --now reserve-mount.service || echo "USB unavailable. Backups will retry at the next scheduled run."
 systemctl --user enable reserve.service
 systemctl --user enable --now reserve-deploy.timer reserve-backup.timer
 tailscale serve --bg --yes --https=8443 http://127.0.0.1:8775

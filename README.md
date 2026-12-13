@@ -1,32 +1,36 @@
-# RESERVE — v0.0.1
+# RESERVE Core v0.0.2
 
-Ledger-first household finance prototype. Built around the existing annual workbook workflow, not a generic budgeting workflow.
+A private annual bill tracker for Dakoda Baker. The monthly ledger, annual matrix and calendar edit the same Pi-hosted records. Use the private Tailscale HTTPS URL supplied by the installer. Static hosting alone cannot run Core. The repository contains code and fictional tests only.
 
-## Launch
+## Current deployment
 
-Open `index.html` in a modern browser. To host on GitHub Pages, choose Settings → Pages → Deploy from a branch → main → / (root).
+The initial installation runs under the Pi user's systemd manager with lingering enabled. The base directory is ~/.local/share/reserve. The current symlink selects releases/<commit>, data/reserve.db is authoritative, config contains private environment and key files, and ops contains the independently installed updater and backup runner. Use systemctl --user for reserve.service, reserve-deploy.service and timer, reserve-backup.service and timer, and reserve-mount.service. The deployment and backup logs are deploy.log and backup.log. The user installation can back up RESERVE only. FORGE has independent existing services and backups. System installation, dedicated-account isolation, FORGE USB backup and real reboot testing require the administrator handoff.
 
-## Workflow
+The one-time system installer in ops/install.sh expects a reviewed directory of ops files, RECOVERY.md and a separately generated 32-byte backup.key, plus the owner's verified USB filesystem UUID as the first argument. It is specific to this Pi and its checked ports and FAT32 drive. It stops the interim manager, copies the verified SQLite state, installs a dedicated reserve account, /opt/reserve/current, /var/lib/reserve/reserve.db, /etc/reserve and /usr/local/lib/reserve. Only after confirming system service health and matching revision should the operator retire the inactive user installation and its private copies. System units use journalctl. The system installation adds a root-only USB mount at /mnt/household with nofail and a short device timeout, and a local reserve-import.socket for privileged backup requests. Never format the USB for these scripts.
 
-- Ledger: edit a month’s amount, reconciliation status, optional paid amount, due-day override and notes.
-- Annual: twelve month columns, annual totals, income rows and monthly summary calculations.
-- Calendar: month/agenda, named line items and amounts, payment statuses, landscape browser print/PDF and monthly ICS export. Unschedulable items remain listed separately.
-- Debt: manually maintain balances, payment amounts, limits and APR.
-- Trends: annual averages across populated months, including forecast values.
-- Data: local browser storage, JSON backup/import, blank-ledger mode and light/dark appearance.
+Python 3.13, SQLite, ReportLab, DejaVu Sans, openpyxl, cryptography and Git are required. Link also uses google-auth and requests. Run python3 -B -m unittest -v test_core and node --check app.js before publishing. Tests use temporary SQLite databases. No production secrets, personal records or exports belong in Git. The original design brief is in [CORE-v0.0.2](docs/CORE-v0.0.2.md). Its old disk proposal was superseded by USB flash storage.
 
-## Accounting rules
+## Reconciliation
 
-Gross pay = recorded income; Gross Bills = included expense lines; After Bill Pay = gross pay less Gross Bills. Debt payments are a subset of included expenses, never an extra deduction. After Bill Pay is not an available account balance. Apple subscriptions that are charged directly to checking are independent bills and must be included even when there is also an Apple Card payment. Exclude a detail line only when explicitly intended to prevent actual double counting. Blank amounts remain unknown; zero is an explicit numeric amount. Forecasts are distinguished from confirmed payment statuses. Annual renewals appear only in their scheduled month. Annual totals cover all twelve months. Preserve historical source values and flag source formula inconsistencies during migration, rather than silently rewriting them.
+- Tap a ledger row or annual cell to edit a month. Annual line names open recurring settings. Dates override a recurring day for a single month. Add a year to copy the selected year's scheduled amounts as forecasts.
+- Gross Pay sums income. Gross Bills includes every independent bill including direct Apple subscriptions and separate Apple Card payments. Debt is a subset. Only explicitly excluded detail lines are omitted. After Bill Pay is the difference, never a verified bank balance. Partial paid amounts are stored separately. Totals include known forecasts. Unknowns are omitted from sums and differ from numeric zero. Trends excludes forecasts from historical averages.
+- Green means paid and cleared, magenta partially paid, yellow paid pending, orange moved to a second account, cyan forecast, unmarked unreconciled.
+- Calendar exports landscape Letter PDFs and ICS. Unschedulable dates have a separate PDF section and are omitted from ICS. Use Safari Share → Print or Save to Files. Keep sensitive identifiers out of line names because they appear on calendars. For installation, open the private URL in Safari with Tailscale connected, Share → Add to Home Screen → Open as Web App → Add.
 
-Status vocabulary: unmarked; paid in full and cleared; partially paid; paid in full and pending; moved to second account; forecasted amount.
+## Data and imports
 
-## Privacy and prototype boundaries
+The API uses a single versioned household document in SQLite WAL with separate receipt and import-source tables. Every write checks the entire ledger revision in a transaction. Only display preferences use browser storage. Polling every five seconds pauses during editing. A conflict requires reloading and reapplying changes. Export unsaved JSON first if needed. A new commit shows a reload notice. The server trusts the local Tailscale Serve proxy to supply the configured owner's identity. Treat local Pi accounts and repository writers as trusted. Requests require the exact private host, writes require the matching origin and a custom header. No Funnel, public API, analytics or service-worker cache is needed.
 
-This public repository contains fictional examples only. No actual workbook data, credentials, bank connection or remote database. User-entered values remain in browser storage; exported backups, PDFs and ICS files may contain private financial data. Browser storage is not encrypted or shared between devices. Do not commit personal data to this repository.
+Settings provides a CSV template, ledger CSV and schema-2 JSON backup in cents. JSON covers years, stable IDs, months, notes, debt and balance history. Use encrypted SQLite archives for complete restoration including receipt history and original imports. Prototype schema-1 JSON uses dollars. JSON import replaces the ledger after explicit review. No prototype browser data is copied automatically.
 
-0.0.1 does not yet import the source workbook, synchronize household devices, provide full debt-payoff projections, or calculate actual remaining balance for partially paid bills. The calendar's not-cleared figure represents full scheduled amounts, not an unpaid-balance calculation. Browser printing may use extra pages for busy calendars. Calendar entries without valid dates are omitted from ICS and shown separately in the app/print view. Manual browser and device testing is still required.
+CSV uses one record per month, year and name. Supply name, year, month, kind (bill or income), amount in dollars, due_day, status, annual_month, include_in_gross_bills, debt and notes. Optional paid, method and line_notes are in the template. Use months 1–12, blank amounts for unknowns, true/false flags and the six status keys in core.py. CSV export neutralizes formula-like text. Use JSON for faithful round trips.
 
-## Version
+Wide CSV needs a year column. XLSX annual tabs can provide the year in their title. Use Name or Bill, Due, month headings and explicit renewal months. The importer handles standard RGB fills, comments, cached formula results, selected summaries and CC Tracker columns. Percentages are expected in points. Review every inferred kind, unmapped fill, date, APR and summary discrepancy. Missing formula caches can block import. Averages is recognized and retained in the source snapshot only. Unusual layouts need review against a copy before migration. Conflicts can be skipped or replaced as a group. Ambiguous records must be resolved first. Source files are stored privately on successful import. No Google workbook is modified.
 
-0.0.1 — initial ledger-first prototype.
+## Operations
+
+The Pi checks GitHub main about every minute. A fast-forward commit with VERSION (app version and integer schema) is staged and tested. Core stops briefly for a local SQLite recovery snapshot, verified USB backup on schema changes, migration, symlink switch and health check. Failed activation restores the previous database and code. A maintenance marker blocks remote writes until validation. Inspect a persistent marker and both database copies before manual recovery. Release directories accumulate, monitor SD space. Keep VERSION, app.js and index.html consistent. Updates to installed ops scripts and system units require separate review and installation. Protect main and review all merges because repository code runs on the Pi.
+
+Public read-only HTTPS fetches currently require no token. Before making the repo private, register only config/github.pub (system mode /etc/reserve/github.pub) as a repository deploy key with write access disabled. Verify GitHub host keys independently, configure core.sshCommand in the bare repository to use ssh -i with the matching private key, IdentitiesOnly=yes and StrictHostKeyChecking=yes, change origin to git@github.com:verkoda/money-app.git and verify git ls-remote as the updater account before cutover.
+
+At 02:25 Pi local time, SQLite online snapshots and selected configuration are encrypted with AES-256-GCM. Each archive is decrypted into temporary storage and restored through SQLite with integrity checks before pruning. Retention keeps the newest verified snapshots across seven days, four ISO weeks and six months with overlapping periods deduplicated. The user mount helper requests the configured UUID through UDisks and checks the mount and device before writes. Missing storage blocks bulk import and schema upgrades. Routine edits remain available. FAT32 has no per-file Unix permissions. Keep the recovery key separate from the drive and add an encrypted off-site copy. See [Recovery](docs/RECOVERY.md) and [RESERVE Link](docs/STRAY.md). Link is disabled until explicit mailbox authorization and separate credentials.

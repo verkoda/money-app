@@ -30,7 +30,7 @@ if ! test -f /etc/reserve/github; then ssh-keygen -q -t ed25519 -N '' -C reserve
 base=$(dirname "$PWD")/reserve
 if test -d "$base/repository.git"; then
  uid_owner=$(stat -c %u "$base")
- runuser -u "$SUDO_USER" -- env XDG_RUNTIME_DIR="/run/user/$uid_owner" systemctl --user disable --now reserve-deploy.timer reserve-backup.timer reserve.service
+ runuser -u "$SUDO_USER" -- env XDG_RUNTIME_DIR="/run/user/$uid_owner" systemctl --user disable --now reserve-mount.service reserve-deploy.timer reserve-backup.timer reserve.service
  runuser -u "$SUDO_USER" -- env XDG_RUNTIME_DIR="/run/user/$uid_owner" systemctl --user stop reserve-deploy.service reserve-backup.service
  if test -f "$base/data/reserve.db" && ! test -f /var/lib/reserve/reserve.db; then
    runuser -u "$SUDO_USER" -- python3 -I -c 'import sys,sqlite3;src=sqlite3.connect(sys.argv[1]+"/data/reserve.db");dest=sqlite3.connect(sys.argv[1]+"/handover.sqlite");src.backup(dest);assert dest.execute("pragma integrity_check").fetchall()==[("ok",)]' "$base"

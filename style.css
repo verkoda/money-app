@@ -712,5 +712,21 @@ dt {
     font-size: 16px;
   }
 }
-.ledger .empty{padding:15px}
-@media(max-width:540px){.toolbar:has(#month){gap:6px}.toolbar:has(#month) button{padding-inline:9px}.toolbar:has(#month) select{padding-inline:5px;font-size:14px}.toolbar:has(#month) .group{gap:4px}}
+.ledger .empty {
+  padding: 15px;
+}
+@media (max-width: 540px) {
+  .toolbar:has(#month) {
+    gap: 6px;
+  }
+  .toolbar:has(#month) button {
+    padding-inline: 9px;
+  }
+  .toolbar:has(#month) select {
+    padding-inline: 5px;
+    font-size: 14px;
+  }
+  .toolbar:has(#month) .group {
+    gap: 4px;
+  }
+}

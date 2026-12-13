@@ -1,4 +1,4 @@
-"""Root-only, fixed inputs. AES-GCM archive per application with a separate recovery key."""
+"""Fixed application inputs. FORGE requires system installation. AES-GCM archive per application with a separate recovery key."""
 
 import datetime as dt, fcntl, io, json, os, shutil, sqlite3, sys, tarfile, tempfile
 from pathlib import Path
@@ -34,9 +34,9 @@ def mounted():
 def snapshot(src, dst):
     from contextlib import closing
 
-    with closing(sqlite3.connect(src.as_uri() + "?mode=ro", uri=True)) as a, closing(
-        sqlite3.connect(dst)
-    ) as b:
+    with closing(
+        sqlite3.connect(src.resolve().as_uri() + "?mode=ro", uri=True)
+    ) as a, closing(sqlite3.connect(dst)) as b:
         a.backup(b, pages=128)
         if b.execute("pragma integrity_check").fetchall() != [("ok",)]:
             raise RuntimeError("integrity")
@@ -65,9 +65,29 @@ def restore(path, app, key, out):
     snapshot(out / "database.sqlite", out / "restored.sqlite")
 
 
-def backup(app, reason):
+def ensure_mount():
+    if USER_MODE and not MOUNT.is_mount():
+        import subprocess
+
+        device = Path("/dev/disk/by-uuid") / (CONFIG / "uuid").read_text().strip()
+        if device.is_block_device():
+            subprocess.run(
+                [
+                    "udisksctl",
+                    "mount",
+                    "--no-user-interaction",
+                    "-b",
+                    str(device.resolve()),
+                ],
+                timeout=15,
+                check=True,
+            )
     if not mounted():
         raise RuntimeError("USB missing or incorrect")
+
+
+def backup(app, reason):
+    ensure_mount()
     # Pin the mounted filesystem even if the device disappears mid-write.
     os.chdir(MOUNT)
     if os.stat(".").st_dev != MOUNT.stat().st_dev or not mounted():
@@ -162,7 +182,9 @@ def run(app, reason):
 
 if __name__ == "__main__":
     os.umask(0o077)
-    if sys.argv[1] == "restore":
+    if sys.argv[1] == "mount":
+        ensure_mount()
+    elif sys.argv[1] == "restore":
         _, _, app, file, key, out = sys.argv
         dest = Path(out)
         dest.mkdir(mode=0o700)

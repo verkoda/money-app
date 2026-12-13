@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.2-rc.1",
+const VERSION = "0.0.2",
   MONTHS = [
     "January",
     "February",
@@ -834,7 +834,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.2-rc.1//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.2//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
@@ -1080,6 +1080,12 @@ let dirty = false,
   failed = false;
 function notice(message) {
   $("#alert").textContent = message;
+  if (updated && !busy && !failed && !dialog.open) {
+    const b = document.createElement("button");
+    b.textContent = "Reload";
+    b.onclick = () => location.reload();
+    $("#alert").append(" ", b);
+  }
 }
 async function api(path, body) {
   const opts = body
