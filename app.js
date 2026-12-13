@@ -577,6 +577,7 @@ function wireAnnualTouch(s){
   stopAnnualGesture=stop;
   s.addEventListener("touchstart",e=>{
     stop();
+    blockedUntil=0;
     if(e.touches.length!==1)return;
     const t=e.touches[0];
     g={id:t.identifier,x:t.clientX,y:t.clientY,lastX:t.clientX,lastY:t.clientY,lastTime:performance.now(),axis:null,v:0};
