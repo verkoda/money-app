@@ -533,7 +533,7 @@ function projectDebt(accounts,budget,start){
   if(!Number.isSafeInteger(budget)||budget<1||budget>PLAN_LIMIT||!/^\d{4}-(0[1-9]|1[0-2])$/.test(start))return error("Enter a valid monthly budget and first payment month.");
   if(!accounts.length||accounts.length>20||new Set(accounts.map(a=>a.id)).size!==accounts.length)return error("Choose 1–20 distinct accounts.");
   if(accounts.some(a=>!Number.isSafeInteger(a.balance)||a.balance<0||a.balance>PLAN_LIMIT||!Number.isSafeInteger(a.payment)||a.payment<0||a.payment>PLAN_LIMIT||!Number.isFinite(a.apr)||a.apr<0||a.apr>1000))return error("Selected accounts need recorded balances, monthly payments and APRs.");
-  let balances=accounts.map(a=>a.balance),rows=[],payoff={},interest=0,paid=0;
+  let balances=accounts.map(a=>a.balance),rows=[],payoff=Object.create(null),interest=0,paid=0;
   for(let i=0;i<accounts.length;i++)if(balances[i]===0)payoff[accounts[i].id]=null;
   const base=planSum(accounts.map((a,i)=>balances[i]>0?a.payment:0));
   if(base>budget)return error("Budget is below recorded monthly payments.");
