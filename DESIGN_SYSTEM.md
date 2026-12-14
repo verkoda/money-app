@@ -1,0 +1,38 @@
+# RESERVE design system — Smoked Copper
+
+Approved palette: Espresso & Copper. Dark browns dominate, copper is a selective accent, ivory is the primary text. Reference: December 13, 2026 design discussion. The current UI is the source of truth for behavior; the mockups are visual references only.
+
+## Exact palette
+```css
+:root {
+  --background: #0A0605;
+  --surface: #190B02;
+  --surface-raised: #27180F;
+  --surface-warm: #3D1C09;
+  --border: #57260E;
+  --bronze: #794124;
+  --primary: #C45525;
+  --primary-bright: #E36B19;
+  --accent: #E77C34;
+  --highlight: #FFCE9E;
+  --text-primary: #FFFBF3;
+  --text-secondary: #C4A693;
+  --text-muted: #AB806B;
+  --success: #639366;
+  --success-text: #8FBE8D;
+  --warning: #E77C34;
+  --danger: #CB716B;
+  --nav-surface: #483D36;
+  --gradient-card: linear-gradient(135deg, #3D1C09 0%, #190B02 55%, #0A0605 100%);
+  --gradient-primary: linear-gradient(180deg, #E77C34 0%, #C45525 100%);
+  --ambient-glow: radial-gradient(ellipse at top left, #79412455 0%, transparent 70%);
+}
+```
+
+## Rules
+- Aim for 60% espresso/near-black, 25% warm dark brown, 10% copper and 5% ivory highlights (a visual guide, not a measurement).
+- Restrained lighting, subtle smoked-glass cards, large tabular financial figures. Avoid bright orange over large areas. Keep ledger and annual matrix flat and dense; preserve touch targets and sticky annual headers.
+- Use explicit status labels and preserve the six existing states and their established hues (cleared green, partial pink, pending yellow, moved orange, forecast cyan, unmarked neutral). Functional colors are exceptions to brand colors. No reinterpretation of reconciliation.
+- Keep due dates and real amounts, existing tap-to-cycle/hold, income scheduling, annual matrix, calendar, debt, trends, settings and data contracts. Debt is included in gross bills, not subtracted twice.
+- Light appearance remains Roastery. No new dashboard, account, savings or filtering features inferred from the mockup. No private financial data belongs in Git.
+- Pre-redesign rollback: branch `backup/pre-smoked-copper` (v0.0.18). Restore code only, never overwrite production data.
