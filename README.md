@@ -66,3 +66,6 @@ All numeric form fields request the native mobile keypad via inputmode: decimal 
 
 ## Debt resolution (0.0.25)
 Saved scenarios snapshot selected debt account IDs, recorded balances, payments and APRs in the additive `debt_plans` SQLite table. The existing ledger JSON and user_version remain compatible with older releases. Plans use the same revision guard as ledger writes; no bill payment or balance is automatically modified. Full SQLite backups include the plans. Ledger JSON does not; a separate reference JSON export is available (not an import format). Reforecast uses current recorded balances and next payment month. See DESIGN_SYSTEM.md for assumptions and limits.
+
+## Historical insights (0.0.26)
+Trends provides read-only monthly charts and year comparison, using recorded non-forecast ledger amounts. Missing values stay missing; explicit zero is recorded. Incomplete months are flagged, and year differences compare matched recorded months only. Individual lines match exact name and kind across years; duplicate matching rows aggregate. Original tables remain available. No schema or server changes.
