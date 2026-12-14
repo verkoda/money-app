@@ -99,13 +99,20 @@ class Handler(BaseHTTPRequestHandler):
         if type(body) != bytes:
             body = json.dumps(body, allow_nan=False).encode()
         self.send_response(status)
+        csp = "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+        if kind.startswith("text/html"):
+            # Permit only the exact embedded critical style, not arbitrary inline CSS.
+            critical = re.search(rb'<style id="startup-critical">(.*?)</style>', body, re.S)
+            if critical:
+                digest = base64.b64encode(hashlib.sha256(critical.group(1)).digest()).decode("ascii")
+                csp += "; style-src 'self' 'sha256-" + digest + "'"
         for k, v in {
             "Content-Type": kind,
             "Content-Length": str(len(body)),
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer",
-            "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+            "Content-Security-Policy": csp,
         }.items():
             self.send_header(k, v)
         self.end_headers()
@@ -133,6 +140,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({}, status=403)
             if (STATE / "maintenance").exists():
                 return self.send(dict(error="Updating"), status=503)
+        # Explicit fresh navigation bypasses the static worker cache; auth and
+        # maintenance checks above still apply.
+        if not post and path == "/?fresh=1":
+            path = "/index.html"
         # Version queries are permitted only for the explicitly allowlisted
         # static shell, never for API, exports or authorization checks.
         if not post and "?" in path:

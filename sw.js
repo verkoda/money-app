@@ -1,16 +1,17 @@
 "use strict";
 // Cache only the public repository's static shell. Never intercept API,
  // exports, POST requests, arbitrary URLs, or authenticated ledger data.
-const VERSION="0.0.34";
+const VERSION="0.0.35";
 const PREFIX="reserve-shell-";
 const CACHE=PREFIX+VERSION;
 const versioned=path=>path+"?v="+VERSION;
 const HTML=versioned("/index.html");
-const ASSETS=new Set([
+const STATIC_PATHS=[
   "/style.css","/app.js","/assets/reserve-icon.svg","/assets/patina-glass.svg",
   "/assets/blackened-copper.png","/assets/icon-180.png","/assets/manrope.ttf",
   "/assets/inter.ttf"
-].map(versioned));
+];
+const ASSETS=new Set(STATIC_PATHS.map(versioned));
 async function populate(){
   const cache=await caches.open(CACHE);
   await cache.addAll([HTML,...ASSETS].map(path=>new Request(path,{cache:"no-store",credentials:"same-origin"})));
@@ -21,9 +22,9 @@ self.addEventListener("install",event=>event.waitUntil((async()=>{
 })()));
 self.addEventListener("activate",event=>event.waitUntil((async()=>{
   try{
-    for(const name of await caches.keys()){
-      if(name.startsWith(PREFIX)&&name!==CACHE)await caches.delete(name);
-    }
+    // Keep the preceding version for documents already starting during activation.
+    const older=(await caches.keys()).filter(name=>name.startsWith(PREFIX)&&name!==CACHE);
+    for(const name of older.slice(0,-1))await caches.delete(name);
   }catch(_){}
   await self.clients.claim();
 })()));
@@ -38,9 +39,8 @@ self.addEventListener("message",event=>{
         if(!await cache.match(HTML))await populate();
       }else{
         await populate(); // addAll is atomic; a failed refresh keeps the existing cache.
-        for(const name of await caches.keys()){
-          if(name.startsWith(PREFIX)&&name!==CACHE)await caches.delete(name);
-        }
+        const older=(await caches.keys()).filter(name=>name.startsWith(PREFIX)&&name!==CACHE);
+        for(const name of older.slice(0,-1))await caches.delete(name);
       }
       port?.postMessage({ok:true});
     }catch(_){port?.postMessage({ok:false});}
@@ -51,20 +51,35 @@ self.addEventListener("fetch",event=>{
   if(request.method!=="GET"||url.origin!==self.location.origin)return;
   const key=url.pathname+url.search;
   if(request.mode==="navigate"&&(key==="/"||key==="/index.html")){
-    // Always respect a real server response, including 403 and 503.
-    // Only a network failure can fall back to the data-free shell.
+    // Static shell only. Fresh navigation (/?fresh=1) deliberately bypasses
+    // this branch, and the app must authorize and fetch current-version state.
     event.respondWith((async()=>{
-      try{return await fetch(request,{cache:"no-store"});}
-      catch(error){
+      try{
         const cache=await caches.open(CACHE);
         const shell=await cache.match(HTML);
-        if(shell)return shell;
-        throw error;
-      }
+        if(shell&&await cache.match(versioned("/app.js"))&&await cache.match(versioned("/style.css")))return shell;
+      }catch(_){}
+      return fetch(request,{cache:"no-store"});
     })());
     return;
   }
-  if(!ASSETS.has(key))return;
+  if(!ASSETS.has(key)){
+    // A worker may activate while a previous document is loading. Serve only
+    // allowlisted static files from an existing version-specific cache.
+    const match=/^\?v=(\d+\.\d+\.\d+)$/.exec(url.search);
+    if(!match||!STATIC_PATHS.includes(url.pathname))return;
+    event.respondWith((async()=>{
+      try{
+        const name=PREFIX+match[1];
+        if((await caches.keys()).includes(name)){
+          const cache=await caches.open(name),hit=await cache.match(key);
+          if(hit)return hit;
+        }
+      }catch(_){}
+      return fetch(request,{cache:"no-store"});
+    })());
+    return;
+  }
   event.respondWith((async()=>{
     let cache;
     try{
