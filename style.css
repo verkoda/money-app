@@ -865,3 +865,11 @@ dt {
   #alert:empty{display:none}
   #alert button{margin-left:8px}
 }
+
+/* v0.0.16 — optional monthly note disclosure */
+.cell-note{border-top:1px solid var(--line);padding-top:4px}
+.cell-note summary{cursor:pointer;min-height:44px;line-height:44px;color:var(--ink);list-style-position:inside}
+.cell-note summary:focus-visible{outline:2px solid var(--jade);outline-offset:2px}
+.cell-note-present{color:var(--jade);font-size:12px}
+.cell-note[open] summary{margin-bottom:8px}
+.cell-note label{margin-bottom:6px}

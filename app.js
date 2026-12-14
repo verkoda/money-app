@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.15",
+const VERSION = "0.0.16",
   MONTHS = [
     "January",
     "February",
@@ -818,9 +818,11 @@ function cellEdit(id, m) {
         "number",
         'min="1" max="31"',
       ) +
-      '<label>Note<textarea name="note" rows="3">' +
+      '<details class="cell-note"><summary>Note' +
+      (c.note.trim() ? ' <span class="cell-note-present">· Saved note</span>' : ' <span class="muted">· Optional</span>') +
+      '</summary><label>Note<textarea name="note" rows="3">' +
       esc(c.note) +
-      '</textarea></label><button type="button" data-act="row" data-id="' +
+      '</textarea></label></details><button type="button" data-act="row" data-id="' +
       id +
       '">Edit line item settings</button>',
     (f) => {
@@ -833,7 +835,7 @@ function cellEdit(id, m) {
       c.amount = num(f.get("amount"));
       if (c.status === "partial" && f.has("paid")) c.paid = num(f.get("paid"));
       c.date = day;
-      c.note = f.get("note");
+      if (f.has("note")) c.note = f.get("note");
     },
   );
 }
@@ -1105,7 +1107,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.15//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.16//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
