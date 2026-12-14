@@ -50,3 +50,10 @@ The approved reduced-glow mockup is the visual acceptance reference: near-black 
 - Translucent CSS fills, asymmetric reflections, metallic rims, satin controls. No backdrop blur. Annual matrix stays opaque and dense; keep status semantics and legibility.
 - Preserve Copper Motion timings, reduced-motion support, exact palette tokens, existing logo, and financial logic. Light appearance remains unchanged. Floating navigation respects safe-area insets.
 - Rollback: `backup/pre-patina` (v0.0.20); restore code only, not financial data.
+
+## Blackened Copper — v0.0.22
+- Correct the chocolate/coffee imbalance: dark neutral smoked surfaces and selectively brighter, precious copper hardware. Preserve approved tokens and semantic colors. No repeated hard diagonal reflection on bill cards.
+- New static 480 × 1040 indexed PNG material artwork (`assets/blackened-copper.png`, 313293 bytes): organic multiscale mottling, recessed architectural curves, localized copper texture. Baked pixels, no animation or live filters. Existing background remains available.
+- Compact monthly bill rows: short visible status labels with existing full accessible names, 44px status and amount controls, narrow-screen fallback. No changes to status actions or financial calculations.
+- Monthly editor: amount first, full read-only status, grouped date and conditional partial-payment field, collapsed note and secondary settings. Add bill/income: grouped amount and day. Preserve native numeric keypads, validation, save callbacks and notes. Copper-accented native checkboxes.
+- Floating nav deliberately unchanged. No new dependencies or polling. Logo rebrand pending separate approval. Rollback: `backup/pre-copper-refinement` (v0.0.21).

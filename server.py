@@ -133,7 +133,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/":
             path = "/index.html"
         if not post and re.fullmatch(
-            r"/(index\.html|style\.css|app\.js|manifest\.webmanifest|assets/((?:reserve-icon|patina-glass)\.svg|icon-(180|192|512)\.png|(?:manrope|inter)\.ttf))",
+            r"/(index\.html|style\.css|app\.js|manifest\.webmanifest|assets/((?:reserve-icon|patina-glass)\.svg|blackened-copper\.png|icon-(180|192|512)\.png|(?:manrope|inter)\.ttf))",
             path,
         ):
             return self.send(

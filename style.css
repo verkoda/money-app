@@ -1179,3 +1179,111 @@ dt {
  }
  @media(max-width:350px){body:not(.light) nav{width:calc(100% - 12px);padding-inline:1px}body:not(.light) nav button{font-size:9px}}
 }
+
+/* v0.0.22 — Blackened Copper: true raster material, compact ledger and editors.
+   Existing floating navigation and Copper Motion rules intentionally untouched. */
+@media screen {
+ .editor-fields{display:grid;gap:12px;min-width:0}
+ .editor-meta{font-size:12px;color:var(--muted);margin-top:4px}
+ .editor-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:end}
+ .editor-add-pair{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr)}
+ .editor-date-hint{align-self:end;padding-bottom:7px;line-height:1.4}
+ .editor-status{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted)}
+ .editor-status-value{display:flex;align-items:center;gap:6px;text-align:right;color:var(--status)}
+ .editor-secondary{display:flex;justify-content:space-between;align-items:center;text-align:left}
+ .editor-actions{margin:0;display:grid;grid-template-columns:1fr 1.55fr;gap:10px}
+ .editor-actions button{width:100%}
+ body:not(.light){
+   --blackened-glass:linear-gradient(150deg,#483D3650,#0A0605CC 45%,#0A0605D9);
+   --copper-finish:linear-gradient(172deg,#C4A693 0%,#A86F50 7%,#794124 23%,#57260E 52%,#3D1C09 78%,#794124 100%);
+   --copper-highlight:#D6A17C;
+ }
+ body:not(.light)::before{background:#0A0605 url("/assets/blackened-copper.png") center/cover no-repeat}
+ body:not(.light) header{background:linear-gradient(180deg,#0A06052E,#0A06056B);border-bottom-color:#79412450}
+ body:not(.light) .panel,body:not(.light) .metric{
+   background:var(--blackened-glass);border-color:#79412455;
+   box-shadow:inset 0 1px 0 #C4A69326,0 5px 16px #0004;
+ }
+ body:not(.light) .ledger-metrics{
+   background:radial-gradient(ellipse at 5% 0%,#C4A69325,transparent 62%),linear-gradient(155deg,#483D3645,#0A0605C9 47%,#0A0605E0);
+   border:1px solid #794124AA;border-top-color:#D6A17CAA;border-left-color:#AB806B99;
+   box-shadow:inset 0 1px 0 #FFCE9E26,0 10px 28px #0006;
+ }
+ body:not(.light) .ledger-metrics .metric:not(.still-due){background:none;box-shadow:none}
+ body:not(.light) .ledger-metrics .metric small{font-size:11px;letter-spacing:.065em}
+ body:not(.light) .ledger-metrics .metric-hero strong{color:var(--highlight)!important}
+ body:not(.light) .ledger-metrics .still-due{background:#0A06055C;border-top-color:#79412466;box-shadow:none}
+ body:not(.light) .ledger{background:transparent;border:0;box-shadow:none;gap:5px}
+ body:not(.light) .ledger .line,body:not(.light) .ledger .line:hover{
+   min-height:60px;padding:6px 10px;gap:0 10px;border-radius:14px;
+   background:radial-gradient(ellipse at 4% 0%,#C4A69319,transparent 66%),linear-gradient(155deg,#483D3638,#0A0605BF 54%,#0A0605D9);
+   border:1px solid #79412460;border-top-color:#AB806B77;
+   box-shadow:inset 0 1px 0 #FFCE9E0C,0 4px 10px #0003;
+ }
+ body:not(.light) .ledger .line:nth-child(even){
+   background:radial-gradient(ellipse at 85% 0%,#C4A69310,transparent 68%),linear-gradient(155deg,#483D362E,#0A0605BF 56%,#0A0605D9)
+ }
+ body:not(.light) .ledger .day{
+   background:linear-gradient(150deg,#483D36,#0A0605 53%,#27180F) padding-box,linear-gradient(140deg,#FFCE9E99,#794124 35%,#27180F 70%,#AB806B99) border-box;
+ }
+ body:not(.light) .ledger .line .status-cycle{
+   min-height:44px;padding:5px 7px;white-space:nowrap;font-size:11px;
+   border-color:color-mix(in srgb,var(--status) 45%,transparent);
+   box-shadow:inset 0 1px 0 color-mix(in srgb,var(--status) 18%,transparent);
+ }
+ body:not(.light) .ledger .amount{min-height:44px;font-weight:650}
+ body:not(.light) .line-name{font-weight:600}
+ body:not(.light) .line-detail{font-size:10px;letter-spacing:.015em}
+ body:not(.light) .month-nav button,body:not(.light) .month-nav select,body:not(.light) #theme,body:not(.light) .toolbar button:not(.primary):not(.active){
+   background:linear-gradient(172deg,#483D36,#27180F 22%,#0A0605 73%,#27180F) padding-box,linear-gradient(145deg,#D6A17C99,#79412488 28%,#27180F 66%,#AB806B77) border-box;
+   box-shadow:inset 0 1px 0 #FFCE9E1A,0 3px 8px #0005;
+ }
+ body:not(.light) .month-nav select{
+   background-image:linear-gradient(45deg,transparent 50%,var(--ink) 50%),linear-gradient(135deg,var(--ink) 50%,transparent 50%),linear-gradient(172deg,#483D36,#27180F 22%,#0A0605 73%,#27180F),linear-gradient(145deg,#D6A17C99,#79412488 28%,#27180F 66%,#AB806B77);
+   background-position:calc(100% - 15px) 19px,calc(100% - 10px) 19px,center,center;
+   background-size:5px 5px,5px 5px,100% 100%,100% 100%;background-repeat:no-repeat;
+   background-origin:padding-box,padding-box,padding-box,border-box;background-clip:padding-box,padding-box,padding-box,border-box;
+ }
+ body:not(.light) button.primary,body:not(.light) button.active:not([data-act="tab"]){
+   background:var(--copper-finish) padding-box,linear-gradient(140deg,#FFCE9E,#AB806B 25%,#57260E 65%,#D6A17CAA) border-box;
+   color:var(--text-primary);box-shadow:inset 0 1px 0 #FFCE9E66,0 3px 10px #0006;
+ }
+ body:not(.light) .annual-scroll{background:var(--surface);border:1px solid #79412477}
+ body:not(.light) dialog{
+   border:1px solid #79412499;border-top-color:#D6A17CAA;border-left-color:#AB806B88;
+   background:radial-gradient(ellipse at 0% 0%,#483D365E,transparent 60%),linear-gradient(155deg,#27180F,#0A0605 65%);
+   padding:18px;box-shadow:inset 0 1px 0 #FFCE9E1A,0 18px 64px #000A;
+ }
+ body:not(.light) dialog form{gap:14px}
+ body:not(.light) dialog .editor-heading h2{font-size:23px;line-height:1.2}
+ body:not(.light) dialog .editor-fields{gap:12px}
+ body:not(.light) dialog input:not([type="checkbox"]),body:not(.light) dialog select,body:not(.light) dialog textarea{
+   min-width:0;background:#0A0605B3;border-color:#79412488;color:var(--ink);
+   box-shadow:inset 0 2px 5px #0004;
+ }
+ body:not(.light) dialog input[type="checkbox"]{accent-color:#C45525;width:19px;height:19px;flex:none}
+ body:not(.light) dialog label.check{gap:9px;min-height:32px}
+ body:not(.light) dialog .editor-amount input{font-size:30px;font-weight:650;font-variant-numeric:tabular-nums;padding:10px 13px;min-height:56px}
+ body:not(.light) dialog .editor-status{padding:8px 0;border-bottom:1px solid #79412444}
+ body:not(.light) dialog .cell-note{margin:0;padding:0;border-top:1px solid #79412444}
+ body:not(.light) dialog .editor-secondary{background:none;color:var(--highlight);border-color:#79412444}
+ body:not(.light) dialog .editor-actions{border-top:1px solid #79412466;padding-top:12px}
+ body:not(.light) dialog .editor-fields>.muted{margin:0}
+ @media(max-width:650px){
+   body:not(.light) .ledger .line,body:not(.light) .ledger .line:hover{
+     grid-template-columns:30px minmax(0,1fr) minmax(66px,auto) minmax(70px,auto);
+     grid-template-areas:"day name amount status" "day detail amount status";gap:0 7px;
+     min-height:62px;padding:6px 8px;
+   }
+   body:not(.light) .ledger .day{height:30px;width:30px}
+   body:not(.light) .ledger .amount{font-size:14px;white-space:normal}
+   body:not(.light) .ledger .line .status-cycle{max-width:112px;font-size:10px}
+   body:not(.light) .ledger .line-name{font-size:14px}
+ }
+ @media(max-width:365px){
+   body:not(.light) .ledger .line,body:not(.light) .ledger .line:hover{
+     grid-template-columns:29px minmax(0,1fr) minmax(80px,auto);
+     grid-template-areas:"day name amount" "day detail status";gap:0 7px;
+   }
+ }
+}
