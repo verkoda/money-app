@@ -737,7 +737,7 @@ function historicalAverages() {
 
 // Historical analysis: recorded values only, missing is not zero.
 const TREND_METRICS={bills:"Gross bills",income:"Gross income",after:"After bill pay",debt:"Debt payments"};
-let trendYear=null,trendCompare="",trendMetric="bills",trendItem="",trendMonth=0,trendRawOpen=false;
+let trendYear=null,trendCompare="",trendMetric="bills",trendItem="",trendMonth=month,trendRawOpen=false;
 function trendKey(r){return JSON.stringify([r.kind,r.name]);}
 function trendCatalog(years){
   const map=new Map();
@@ -802,6 +802,8 @@ function trends(){
   const select=(id,title,options)=>'<label>'+title+'<select id="'+id+'">'+options+'</select></label>';
   const picked=[[trendYear,a[trendMonth]],...(trendCompare?[[trendCompare,b[trendMonth]]]:[])];
   const value=p=>trendMoney(p.value)+(p.value!==null&&p.partial?' <sup>*</sup>':'');
+  const selectedDetail='<div class="trend-detail"><h3>'+MONTHS[trendMonth]+'</h3><div class="trend-detail-grid">'+picked.map(([yr,p])=>'<div><small>'+esc(yr)+'</small><strong>'+trendMoney(p.value)+'</strong><small>'+esc(trendCoverage(p))+'</small></div>').join("")+'</div>'+
+    (trendCompare?'<small>Difference: '+trendSigned(a[trendMonth].value===null||b[trendMonth].value===null?null:a[trendMonth].value-b[trendMonth].value)+'</small>':'')+'</div>';
   return '<div class="trend-workspace"><div><h1>Historical insights</h1><div class="eyebrow">Recorded amounts · forecasts excluded</div></div>'+
     '<div class="panel trend-controls">'+select("trend-metric","Explore",Object.entries(TREND_METRICS).map(([v,n])=>trendOption(v,n,trendMetric)).join("")+trendOption("item","Individual line item",trendMetric))+
     (trendMetric==="item"?select("trend-item","Line item",catalog.map(x=>trendOption(x.key,x.name+" · "+x.kind,trendItem)).join(""))+'<small>Matched by exact name and type across years. Duplicate matching entries are added; renamed entries remain separate.</small>':'')+
@@ -811,9 +813,8 @@ function trends(){
     '<div class="trend-stats">'+debtMetric("Recorded total",trendMoney(stats.total))+debtMetric("Lowest month",trendMoney(stats.min))+debtMetric("Highest month",trendMoney(stats.max))+'</div>'+
     (trendCompare?'<div class="trend-comparison">'+debtMetric("Difference · matched months",trendSigned(matched.delta))+'<small>'+matched.count+' matching months'+(matched.partial?' · '+matched.partial+' incomplete':'')+'. '+esc(trendYear)+' minus '+esc(trendCompare)+'.</small></div>':'')+'</section>'+
     '<section class="panel trend-month-panel"><h2>Monthly breakdown</h2><small>Tap a month to see recording coverage.</small><div class="trend-months"><div class="trend-month-row trend-month-header"><span>Month</span><span>'+esc(trendYear)+'</span>'+(trendCompare?'<span>'+esc(trendCompare)+'</span>':'')+'</div>'+
-    a.map((p,i)=>'<button type="button" class="trend-month-row'+(i===trendMonth?' active':'')+'" data-act="trendMonth" data-m="'+i+'" aria-pressed="'+(i===trendMonth)+'"><span>'+MONTHS[i].slice(0,3)+'</span><span>'+value(p)+'</span>'+(trendCompare?'<span>'+value(b[i])+'</span>':'')+'</button>').join("")+'</div>'+
-    '<div class="trend-detail"><h3>'+MONTHS[trendMonth]+'</h3><div class="trend-detail-grid">'+picked.map(([yr,p])=>'<div><small>'+esc(yr)+'</small><strong>'+trendMoney(p.value)+'</strong><small>'+esc(trendCoverage(p))+'</small></div>').join("")+'</div>'+
-    (trendCompare?'<small>Difference: '+trendSigned(a[trendMonth].value===null||b[trendMonth].value===null?null:a[trendMonth].value-b[trendMonth].value)+'</small>':'')+'</div><small>* Incomplete: scheduled entries are missing or forecast. Recorded amounts may still be unpaid.</small></section>'+
+    a.map((p,i)=>'<button type="button" class="trend-month-row'+(i===trendMonth?' active':'')+'" data-act="trendMonth" data-m="'+i+'" aria-pressed="'+(i===trendMonth)+'"><span>'+MONTHS[i].slice(0,3)+'</span><span>'+value(p)+'</span>'+(trendCompare?'<span>'+value(b[i])+'</span>':'')+'</button>'+(i===trendMonth?selectedDetail:'')).join("")+'</div>'+
+    '<small>* Incomplete: scheduled entries are missing or forecast. Recorded amounts may still be unpaid.</small></section>'+
     '<details class="panel trend-raw" id="trend-raw"'+(trendRawOpen?' open':'')+'><summary>Raw tables & annual averages</summary>'+historicalAverages()+patterns(trendYear)+'</details></div>';
 }
 
