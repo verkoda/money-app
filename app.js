@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.17",
+const VERSION = "0.0.18",
   MONTHS = [
     "January",
     "February",
@@ -706,6 +706,12 @@ function modal(title, body, fn) {
   dialog.showModal();
 }
 function fld(name, label, value = "", type = "text", extra = "") {
+  // Keep native number validation, but request the appropriate mobile keypad.
+  if (type === "number" && !/\binputmode\s*=/.test(extra)) {
+    const step = extra.match(/\bstep="([^"]+)"/)?.[1];
+    const decimal = step === "any" || (step !== undefined && !Number.isInteger(Number(step)));
+    extra += ' inputmode="' + (decimal ? "decimal" : "numeric") + '"';
+  }
   return (
     "<label>" +
     label +
@@ -1103,7 +1109,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.17//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.18//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()

@@ -61,3 +61,5 @@ The monthly amount editor shows Amount already paid only for Partially paid entr
 Monthly notes are collapsed by default in the amount editor; a saved-note indicator appears when a note exists. Existing notes are preserved unless edited or deliberately cleared.
 
 Line-item settings no longer display or edit line-level notes. Existing stored notes and CSV/JSON compatibility are retained; collapsible monthly notes remain available.
+
+All numeric form fields request the native mobile keypad via inputmode: decimal for fractional amounts and APR, numeric for whole-number dates and years. Existing explicit keypad hints, native number validation, and desktop keyboard entry remain unchanged.
