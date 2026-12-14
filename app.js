@@ -510,11 +510,11 @@ function debtMetric(label,value){
 }
 function debtCard(d){
   const f=debtFigures(d);
-  const state=d.balance===0?"cleared":f.ratio!==null&&f.ratio>=90?"partial":"";
+  const state=d.balance===0?"cleared":f.ratio!==null&&f.ratio>100?"debt-over-limit":"";
   const history=[...d.history].sort((a,b)=>b[0].localeCompare(a[0]));
   return '<article class="panel debt-card"><div class="debt-card-heading"><h2>'+esc(d.name)+'</h2><button type="button" data-act="debtedit" data-id="'+esc(d.id)+'" aria-label="'+esc("Edit "+d.name)+'">Edit</button></div>'+
     '<div class="debt-balance"><small>Outstanding balance</small><strong>'+money(d.balance)+'</strong></div>'+
-    (f.ratio===null?'':'<div class="debt-utilization '+state+'"><div class="debt-utilization-label"><span>'+f.ratio.toFixed(1)+'% of limit</span><span>'+money(d.limit)+' limit</span></div><progress class="debt-utilization-track" max="100" value="'+Math.max(0,Math.min(100,f.ratio))+'" aria-label="'+esc(d.name+" balance as percentage of limit")+'">'+f.ratio.toFixed(1)+'%</progress></div>')+
+    (f.ratio===null?'<div class="debt-utilization-label"><span>Recorded limit</span><span>'+money(d.limit)+'</span></div>':'<div class="debt-utilization '+state+'"><div class="debt-utilization-label"><span>'+f.ratio.toFixed(1)+'% of limit</span><span>'+money(d.limit)+' limit</span></div><progress class="debt-utilization-track" max="100" value="'+Math.max(0,Math.min(100,f.ratio))+'" aria-label="'+esc(d.name+" balance as percentage of limit")+'">'+f.ratio.toFixed(1)+'%</progress></div>')+
     '<div class="debt-stats">'+debtMetric("Monthly payment",money(d.payment))+debtMetric("APR",d.apr===null||d.apr===undefined?"—":d.apr+"%")+debtMetric("Limit remaining",money(f.available))+'</div>'+
     '<details class="debt-history" data-debt-history="'+esc(d.id)+'"'+(openDebtHistories.has(d.id)?' open':'')+'><summary>Balance history <small>'+history.length+' '+(history.length===1?"entry":"entries")+'</small></summary>'+
     (history.length?'<div class="debt-history-list">'+history.map(([date,v])=>'<div><time datetime="'+esc(date)+'">'+esc(date)+'</time><strong>'+money(v)+'</strong></div>').join("")+'</div>':'<p class="muted">No recorded balance history.</p>')+'</details></article>';
@@ -524,8 +524,8 @@ function debt(){
   const ds=db.debts,knownBalances=ds.filter(d=>Number.isFinite(d.balance)),knownPayments=ds.filter(d=>Number.isFinite(d.payment));
   const cleared=ds.filter(d=>d.balance===0).length;
   return '<div class="debt-heading"><div><h1>Debt tracker</h1><div class="eyebrow">Balances and payment records</div></div><button class="primary" type="button" data-act="adddebt">+ Account</button></div>'+
-    '<section class="panel debt-overview"><div class="debt-overview-main"><small>Recorded outstanding balance</small><strong>'+money(knownBalances.length?sum(knownBalances.map(d=>d.balance)):null)+'</strong></div>'+
-    '<div class="debt-overview-stats">'+debtMetric("Monthly payments",money(knownPayments.length?sum(knownPayments.map(d=>d.payment)):null))+debtMetric("Accounts at zero",cleared+" / "+ds.length)+'</div>'+
+    '<section class="panel debt-overview"><div class="debt-overview-main"><small>Recorded outstanding balance</small><strong>'+money(!ds.length?0:knownBalances.length?sum(knownBalances.map(d=>d.balance)):null)+'</strong></div>'+
+    '<div class="debt-overview-stats">'+debtMetric("Monthly payments",money(!ds.length?0:knownPayments.length?sum(knownPayments.map(d=>d.payment)):null))+debtMetric("Accounts at zero",cleared+" / "+ds.length)+'</div>'+
     ((knownBalances.length!==ds.length||knownPayments.length!==ds.length)?'<small>Totals exclude unknown amounts.</small>':'')+'</section>'+
     '<div class="debt-section-heading"><h2>Accounts</h2><small>'+ds.length+' tracked</small></div>'+
     (ds.length?'<div class="debt-card-list">'+ds.map(debtCard).join("")+'</div>':'<div class="panel"><p class="muted">Add balances manually to begin tracking your debt.</p></div>')+
