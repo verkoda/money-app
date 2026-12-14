@@ -339,13 +339,16 @@ class Core(unittest.TestCase):
         content = adaptive_calendar(self.d, int(self.y), 11)
         self.assertIsNotNone(content)
         self.assertIn(b"/Count 1", content)
+        self.assertIn(b"/Author (RESERVE)", content)
         self.assertTrue(generate(self.d, int(self.y), 11).startswith(b"%PDF"))
         for i in range(100):
             r = row("Very busy day " + str(i))
             r["day"] = 1
             self.rs.append(r)
         self.assertIsNone(adaptive_calendar(self.d, int(self.y), 11))
-        self.assertTrue(generate(self.d, int(self.y), 11).startswith(b"%PDF"))
+        overflow = generate(self.d, int(self.y), 11)
+        self.assertTrue(overflow.startswith(b"%PDF"))
+        self.assertIn(b"/Author (RESERVE)", overflow)
 
     def test_busy(self):
         for i in range(50):

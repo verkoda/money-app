@@ -16,6 +16,62 @@ LABEL = dict(
 )
 
 
+def draw_brand_mark(p, x, y, size=43):
+    """The Ledger monogram, in an ink-efficient print treatment.
+    Geometry matches assets/reserve-icon.svg; no raster dependency.
+    """
+    p.saveState()
+    p.translate(x, y + size)
+    p.scale(size / 512, -size / 512)
+    p.setFillColor("#C45525")
+    ribbon = p.beginPath()
+    ribbon.moveTo(210, 299)
+    ribbon.lineTo(258, 299)
+    ribbon.lineTo(258, 395)
+    ribbon.lineTo(234, 376)
+    ribbon.lineTo(210, 395)
+    ribbon.close()
+    p.drawPath(ribbon, stroke=0, fill=1)
+    p.setFillColor("#3D1C09")
+    mark = p.beginPath()
+    mark.moveTo(146, 365)
+    mark.lineTo(146, 133)
+    mark.lineTo(262, 133)
+    mark.curveTo(325, 133, 361, 172, 361, 222)
+    mark.curveTo(361, 270, 331, 303, 284, 311)
+    mark.lineTo(365, 381)
+    mark.lineTo(308, 381)
+    mark.lineTo(230, 313)
+    mark.lineTo(202, 313)
+    mark.lineTo(202, 278)
+    mark.lineTo(261, 278)
+    mark.curveTo(300, 278, 321, 256, 321, 222)
+    mark.curveTo(321, 188, 299, 170, 262, 170)
+    mark.lineTo(182, 170)
+    mark.lineTo(182, 365)
+    mark.curveTo(182, 389, 146, 389, 146, 365)
+    mark.close()
+    p.drawPath(mark, stroke=0, fill=1)
+    p.setFillColor("#C45525")
+    for yy in (188, 220, 252):
+        p.roundRect(208, yy, 87, 10, 5, stroke=0, fill=1)
+    p.restoreState()
+
+
+def brand_header(p, label, y, m, sub, t):
+    # Keep the existing calendar geometry, including overflow capacity.
+    draw_brand_mark(p, 12, 532, 66)
+    label(72, 569, calendar.month_name[m + 1] + " " + str(y), 21, "#3D1C09")
+    label(72, 551, "RESERVE   /   " + sub, 10, "#70594D")
+    label(447, 571, f"Gross bills   ${t['bills']/100:,.2f}", 15)
+    label(447, 552, f"{t['unknown']} unknown   /   {t['forecast']} estimates included in schedule")
+    p.saveState()
+    p.setStrokeColor("#794124")
+    p.setLineWidth(0.65)
+    p.line(25, 539, 767, 539)
+    p.restoreState()
+
+
 def wrap(s, width=98):
     line = ""
     for ch in s:
@@ -35,6 +91,7 @@ def generate_overflow(d, y, m):
     out = io.BytesIO()
     p = Canvas(out, pagesize=(792, 612))
     p.setTitle("RESERVE household calendar")
+    p.setAuthor("RESERVE")
     weeks = calendar.Calendar(6).monthdayscalendar(y, m + 1)
     h = 462 / len(weeks)
     capacity = int((h - 18) / 10)
@@ -69,14 +126,7 @@ def generate_overflow(d, y, m):
         p.drawString(x, y, text)
 
     def header(sub):
-        label(25, 569, calendar.month_name[m + 1] + " " + str(y), 21, "#8C4C32")
-        label(25, 551, "RESERVE   /   " + sub, 10, "#70594D")
-        label(447, 571, f"Gross bills   ${t['bills']/100:,.2f}", 15)
-        label(
-            447,
-            552,
-            f"{t['unknown']} unknown   /   {t['forecast']} estimates included in schedule",
-        )
+        brand_header(p, label, y, m, sub, t)
         label(
             25,
             48,
@@ -212,15 +262,13 @@ def adaptive_calendar(d, y, m):
     out = io.BytesIO()
     p = Canvas(out, pagesize=(792, 612))
     p.setTitle('RESERVE household calendar')
+    p.setAuthor('RESERVE')
     def label(x, yy, text, font_size=9, color='#29211E'):
         p.setFillColor(color)
         p.setFont('Ledger', font_size)
         p.drawString(x, yy, text)
     t = summary(d, y, m)
-    label(25, 569, calendar.month_name[m + 1] + ' ' + str(y), 21, '#8C4C32')
-    label(25, 551, 'RESERVE   /   Household calendar', 10, '#70594D')
-    label(447, 571, f"Gross bills   ${t['bills']/100:,.2f}", 15)
-    label(447, 552, f"{t['unknown']} unknown   /   {t['forecast']} estimates included in schedule")
+    brand_header(p, label, y, m, "Household calendar", t)
     for j, name in enumerate('SUN MON TUE WED THU FRI SAT'.split()):
         label(29 + j * 106, 526, name, 9, '#70594D')
     p.setStrokeColorRGB(0.78, 0.72, 0.66)
