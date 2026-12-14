@@ -75,3 +75,6 @@ See docs/WEB_PUSH.md for administrator provisioning and acceptance. Optional pyw
 
 ## Startup (0.0.32)
 The cold-start splash uses the original RESERVE icon, blackened-copper texture and existing palette. It fades after the initial ledger renders, with no artificial minimum display duration. The progress animation is indeterminate. Initial state requests are single-flight and time out after ten seconds; errors show a retry action while normal five-second polling continues. Reduced-motion preferences are honored. Warm resume does not replay the splash. No service-worker caching, database, authorization, or server changes. This is an in-page PWA startup screen, not a native iOS launch image.
+
+## Calendar (0.0.33)
+The interactive calendar uses a seven-column, screen-width month grid. Copper and green dots indicate bill and income presence, not payment status or count. Selecting a day updates the agenda below without rebuilding the grid. Today is selected in the current month; other months start on day 1. Selection persists through edits and refreshes for the displayed month. Unscheduled and out-of-month dates remain accessible under a collapsed disclosure, along with monthly totals and status legend. The complete month remains available for browser printing; server-generated PDF and ICS exports are unchanged.

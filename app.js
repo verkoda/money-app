@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.32",
+const VERSION = "0.0.33",
   MONTHS = [
     "January",
     "February",
@@ -72,7 +72,8 @@ let db,
   year = now.getFullYear(),
   month = now.getMonth(),
   tab = "ledger",
-  agenda = false,
+  calendarDay = null,
+  calendarPeriod = null,
   hideCleared = localStorage.getItem("reserve.hideCleared") === "true",
   busy = false,
   online = false,
@@ -409,95 +410,65 @@ function event(x) {
     "</span></button>"
   );
 }
+// The selected date is view state only. Reset for a different month, retain on edits and sync.
+function selectedCalendarDay(){
+  const period=year+"-"+month,last=new Date(year,month+1,0).getDate(),today=new Date();
+  if(calendarPeriod!==period||!Number.isInteger(calendarDay)||calendarDay<1||calendarDay>last){
+    calendarPeriod=period;
+    calendarDay=year===today.getFullYear()&&month===today.getMonth()?today.getDate():1;
+  }
+  return calendarDay;
+}
+function calendarDayPanel(ev,d){
+  const entries=ev.filter(x=>x.d===d);
+  const bills=entries.filter(x=>x.r.kind==="bill"),income=entries.filter(x=>x.r.kind==="income");
+  const heading=new Date(year,month,d).toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric"});
+  const group=(label,items,kind)=>items.length?'<div class="calendar-day-group"><h3><span class="calendar-dot '+kind+'" aria-hidden="true"></span>'+label+' <small>'+items.length+'</small></h3><div class="calendar-day-events">'+items.map(event).join("")+'</div></div>':"";
+  return '<div class="calendar-day-heading"><h2>'+esc(heading)+'</h2><small>'+entries.length+' scheduled '+(entries.length===1?"item":"items")+'</small></div>'+
+    (entries.length?group("Income",income,"income")+group("Bills",bills,"bill"):'<p class="calendar-empty">Nothing scheduled for this day.</p>');
+}
+function selectCalendarDay(d){
+  const last=new Date(year,month+1,0).getDate();
+  if(tab!=="calendar"||!Number.isInteger(d)||d<1||d>last)return;
+  selectedCalendarDay();calendarDay=d;
+  // Update only the selection and agenda: keep the month grid and scroll position stable.
+  const panel=$("#calendar-day-panel");
+  if(!panel){render();return;}
+  for(const button of document.querySelectorAll('[data-act="calendarDay"]')){
+    const selected=Number(button.dataset.day)===d;
+    button.classList.toggle("selected",selected);button.setAttribute("aria-pressed",String(selected));
+  }
+  panel.innerHTML=calendarDayPanel(calendarEvents(),d);
+}
 function calendar() {
-  let t = totals(year, month),
-    ev = calendarEvents(),
-    first = new Date(year, month, 1).getDay(),
-    last = new Date(year, month + 1, 0).getDate(),
-    days = Math.ceil((first + last) / 7) * 7,
-    undated = ev.filter((x) => !x.d || x.d > last),
-    b = ev.filter((x) => x.r.kind === "bill" && x.r.include),
-    cleared = sum(
-      b.filter((x) => x.c.status === "cleared").map((x) => x.c.amount),
-    ),
-    remaining = (cents(t.bills) - cents(cleared)) / 100;
-  let cal =
-    '<div class="calendar-scroll"><div class="cal">' +
-    ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
-      .map((d) => '<div class="weekday">' + d + "</div>")
-      .join("") +
-    Array.from({ length: days }, (_, i) => {
-      let d = i - first + 1,
-        valid = d >= 1 && d <= last;
-      return (
-        '<div class="date ' +
-        (!valid
-          ? "outside"
-          : year === now.getFullYear() &&
-              month === now.getMonth() &&
-              d === now.getDate()
-            ? "today"
-            : "") +
-        '">' +
-        (valid
-          ? "<small>" +
-            d +
-            "</small>" +
-            ev
-              .filter((x) => x.d === d)
-              .map(event)
-              .join("")
-          : "") +
-        "</div>"
-      );
-    }).join("") +
-    "</div></div>";
-  return (
-    "<h1>" +
-    MONTHS[month] +
-    " " +
-    year +
-    ' · Bill calendar</h1><div class="eyebrow">Household schedule</div>' +
-    monthNav() +
-    '<div class="toolbar no-print"><div class="group"><button class="' +
-    (!agenda ? "active" : "") +
-    '" data-act="grid">Month</button><button class="' +
-    (agenda ? "active" : "") +
-    '" data-act="agenda">Agenda</button></div><div class="group"><button data-act="ics">Export .ICS</button><button class="primary" data-act="print">Export PDF</button></div></div><div class="metrics">' +
-    [
-      ["Tracked bills", t.bills],
-      ["Cleared", cleared],
-      ["Not cleared (full scheduled amounts)", remaining],
-      ["Unknown amounts", t.unknown],
-    ]
-      .map(
-        ([n, v], i) =>
-          '<div class="metric"><small>' +
-          n +
-          "</small><strong>" +
-          (i === 3 ? v : money(v)) +
-          "</strong></div>",
-      )
-      .join("") +
-    "</div>" +
-    (agenda
-      ? '<div class="panel ledger">' +
-        ev.map((x) => line(x.r, month)).join("") +
-        "</div>"
-      : cal) +
-    (undated.length
-      ? '<div class="panel"><h2>Date needed / outside month</h2>' +
-        undated.map(event).join("") +
-        "</div>"
-      : "") +
-    '<div class="panel">' +
-    stateLegend() +
-    '<small>✓ cleared · est. forecast · — unknown amount. Detail items are not included in tracked bills. Partial payments are not subtracted from the not-cleared scheduled total.</small></div><div class="print-only">RESERVE · ' +
-    VERSION +
-    " · " +
-    (db.demo ? "DEMO DATA" : "Household calendar") +
-    "</div>"
-  );
+  const t=totals(year,month),ev=calendarEvents(),selected=selectedCalendarDay(),today=new Date(),
+    first=new Date(year,month,1).getDay(),last=new Date(year,month+1,0).getDate(),
+    days=Math.ceil((first+last)/7)*7,undated=ev.filter(x=>!x.d||x.d>last),
+    b=ev.filter(x=>x.r.kind==="bill"&&x.r.include),
+    cleared=sum(b.filter(x=>x.c.status==="cleared").map(x=>x.c.amount)),
+    remaining=(cents(t.bills)-cents(cleared))/100;
+  const weekdays=["SUN","MON","TUE","WED","THU","FRI","SAT"];
+  const compact='<div class="calendar-month-grid" aria-label="'+MONTHS[month]+' '+year+'">'+weekdays.map(d=>'<span class="calendar-weekday">'+d+'</span>').join("")+
+    Array.from({length:days},(_,i)=>{
+      const d=i-first+1;
+      if(d<1||d>last)return '<span class="calendar-blank" aria-hidden="true"></span>';
+      const items=ev.filter(x=>x.d===d),bills=items.filter(x=>x.r.kind==="bill").length,income=items.filter(x=>x.r.kind==="income").length;
+      const current=year===today.getFullYear()&&month===today.getMonth()&&d===today.getDate();
+      const label=MONTHS[month]+" "+d+", "+year+": "+bills+" "+(bills===1?"bill":"bills")+", "+income+" income "+(income===1?"item":"items");
+      return '<button type="button" class="calendar-day'+(d===selected?' selected':'')+(current?' today':'')+'" data-act="calendarDay" data-day="'+d+'" aria-pressed="'+(d===selected)+'"'+(current?' aria-current="date"':'')+' aria-label="'+esc(label)+'"><span>'+d+'</span><span class="calendar-dots" aria-hidden="true">'+(bills?'<i class="calendar-dot bill"></i>':"")+(income?'<i class="calendar-dot income"></i>':"")+'</span></button>';
+    }).join("")+'</div>';
+  const metrics='<div class="metrics">'+[["Tracked bills",t.bills],["Cleared",cleared],["Not cleared (full scheduled amounts)",remaining],["Unknown amounts",t.unknown]].map(([n,v],i)=>'<div class="metric"><small>'+n+'</small><strong>'+(i===3?v:money(v))+'</strong></div>').join("")+'</div>';
+  const undatedPanel=undated.length?'<details class="panel calendar-undated"><summary>Date needed / outside month <small>'+undated.length+'</small></summary><div class="calendar-day-events">'+undated.map(event).join("")+'</div></details>':"";
+  // Retain the complete month for browser printing; server PDF and ICS remain independent.
+  const printGrid='<div class="print-only"><div class="calendar-scroll"><div class="cal">'+weekdays.map(d=>'<div class="weekday">'+d+'</div>').join("")+Array.from({length:days},(_,i)=>{
+    const d=i-first+1,valid=d>=1&&d<=last;
+    return '<div class="date'+(valid?"":" outside")+'">'+(valid?"<small>"+d+"</small>"+ev.filter(x=>x.d===d).map(event).join(""):"")+'</div>';
+  }).join("")+'</div></div>'+ (undated.length?'<div><h2>Date needed / outside month</h2>'+undated.map(event).join("")+'</div>':"")+metrics+stateLegend()+'<div>RESERVE · '+VERSION+' · '+(db.demo?"DEMO DATA":"Household calendar")+'</div></div>';
+  return '<div class="calendar-workspace"><h1>'+MONTHS[month]+' '+year+' · Bill calendar</h1>'+monthNav()+
+    '<div class="calendar-exports no-print"><button data-act="ics">Export .ICS</button><button class="primary" data-act="print">Export PDF</button></div>'+
+    '<div class="panel calendar-month-card no-print">'+compact+'<div class="calendar-key"><span><i class="calendar-dot bill"></i> Bills</span><span><i class="calendar-dot income"></i> Income</span></div></div>'+
+    '<section id="calendar-day-panel" class="panel calendar-day-panel no-print" aria-live="polite" aria-label="Selected day">'+calendarDayPanel(ev,selected)+'</section>'+
+    '<div class="no-print">'+undatedPanel+'<details class="panel calendar-month-summary"><summary>Month summary</summary>'+metrics+stateLegend()+'<small>Detail items are not included in tracked bills. Partial payments are not subtracted from the not-cleared scheduled total.</small></details></div>'+printGrid+'</div>';
 }
 // Presentation-only helpers: no payoff forecasts or account-type assumptions.
 function debtFigures(d){
@@ -1427,7 +1398,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.32//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.33//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
@@ -1608,13 +1579,8 @@ document.addEventListener("click", (ev) => {
       localStorage.setItem("reserve.hideCleared", String(hideCleared));
       render();
       break;
-    case "grid":
-      agenda = false;
-      render();
-      break;
-    case "agenda":
-      agenda = true;
-      render();
+    case "calendarDay":
+      selectCalendarDay(Number(el.dataset.day));
       break;
     case "print":
       prepareCalendarPDF();
