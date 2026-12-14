@@ -1448,3 +1448,5 @@ dt {
  .debt-disclaimer{font-size:12px;line-height:1.45}
  @media(max-width:650px){.debt-card-list{grid-template-columns:minmax(0,1fr)}.debt-heading .eyebrow{font-size:10px}.debt-card-list .debt-card{padding:13px}}
 }
+
+@media screen{.debt-over-limit{--status:var(--red)}}
