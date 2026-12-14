@@ -242,11 +242,72 @@ class Core(unittest.TestCase):
 
         h = {"Tailscale-User-Login": "test"}
         self.assertEqual(get("/api/state")[0], 403)
-        self.assertEqual(get("/api/state", **h)[0], 200)
+        status, state = get("/api/state", **h)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(state)["plans"], [])
+        self.assertEqual(get("/api/plan", "POST", Origin="https://evil", **h)[0], 403)
         self.assertEqual(get("/api/save", "POST", Origin="https://evil", **h)[0], 403)
         self.assertTrue(
             get("/calendar/" + self.y + "/1.pdf", **h)[1].startswith(b"%PDF")
         )
+
+    def test_debt_plan_persistence_and_revision(self):
+        from plans import mutate_plan, list_plans
+        a = dict(id="fiction-a", name="Example A", balance=100000, payment=10000, limit=200000, apr=25.0, history=[])
+        b = dict(id="fiction-b", name="Example B", balance=50000, payment=5000, limit=None, apr=0.0, history=[])
+        self.d["debts"] = [a, b]
+        write(self.db, 0, self.d)
+        original = self.db.execute("select body from ledger").fetchone()[0]
+        start = dt.date.today().strftime("%Y-%m")
+        body = dict(action="create", revision=1, name="Example scenario", budget=45000, start=start, order=[a["id"], b["id"]])
+        result = mutate_plan(self.db, body)
+        plan = result["plans"][0]
+        self.assertEqual(result["revision"], 2)
+        self.assertEqual(plan["accounts"][0]["balance"], 100000)
+        self.assertEqual(plan["budget"], 45000)
+        self.assertEqual(result["selectedPlan"], plan["id"])
+        self.assertEqual(self.db.execute("select body from ledger").fetchone()[0], original)
+        self.assertEqual(self.db.execute("pragma user_version").fetchone()[0], 1)
+        with self.assertRaises(Conflict):
+            mutate_plan(self.db, body)
+        rev, data = read(self.db)
+        data["debts"][0]["balance"] = 80000
+        write(self.db, rev, data)
+        self.assertEqual(list_plans(self.db)[0], plan)
+        dst = self.path.with_suffix(".plans.bak")
+        snapshot(self.path, dst)
+        from contextlib import closing
+        with closing(connect(dst)) as restored:
+            self.assertEqual(list_plans(restored), [plan])
+            self.assertEqual(read(restored)[1]["debts"][0]["balance"], 80000)
+        migrate(self.path)
+        self.assertEqual(list_plans(self.db), [plan])
+        deleted = mutate_plan(self.db, dict(action="delete", revision=3, id=plan["id"]))
+        self.assertEqual(deleted["revision"], 4)
+        self.assertEqual(deleted["plans"], [])
+        self.assertEqual(read(self.db)[1]["debts"][0]["balance"], 80000)
+
+    def test_debt_plan_validation(self):
+        from plans import mutate_plan, list_plans, make_plan
+        self.d["debts"] = [dict(id="example", name="Example", balance=100000, payment=10000, limit=None, apr=20, history=[])]
+        write(self.db, 0, self.d)
+        body = dict(action="create", revision=1, name="Example", budget=30000, start=dt.date.today().strftime("%Y-%m"), order=["example"])
+        for changes in (dict(budget=9999), dict(budget=True), dict(budget=10000.5), dict(order=["example","example"]), dict(order=["missing"]), dict(order=[]), dict(start="invalid"), dict(name=" ")):
+            with self.assertRaises(ValueError):
+                mutate_plan(self.db, {**body, **changes})
+        self.assertEqual(read(self.db)[0], 1)
+        self.assertEqual(list_plans(self.db), [])
+        self.d["debts"][0]["apr"] = None
+        with self.assertRaises(ValueError):
+            make_plan(self.d, body)
+        self.d["debts"][0]["apr"] = 0
+        self.assertEqual(make_plan(self.d, body)["accounts"][0]["apr"], 0)
+        for i in range(6):
+            mutate_plan(self.db, {**body, "revision": i+1})
+        with self.assertRaises(ValueError):
+            mutate_plan(self.db, {**body, "revision": 7})
+        self.assertEqual(read(self.db)[0], 7)
+        self.assertEqual(len(list_plans(self.db)), 6)
 
     def test_rotation(self):
         names = [
