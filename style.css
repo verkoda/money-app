@@ -1486,3 +1486,5 @@ dt {
  .plan-ranks select{min-width:0}
  @media(max-width:650px){.plan-workspace{padding:13px}.plan-step{gap:6px}.plan-step-date strong{font-size:12px}}
 }
+
+@media screen{.plan-schedule-mode{margin:8px 0}.plan-schedule-mode button{flex:1}.plan-table td small{display:block;font-size:10px;margin-top:3px;color:var(--muted)}.plan-schedule .plan-pager{margin-top:8px}}
