@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.25",
+const VERSION = "0.0.26",
   MONTHS = [
     "January",
     "February",
@@ -690,13 +690,14 @@ function debt(){
 }
 document.addEventListener("toggle",event=>{
   const el=event.target;
+  if(el.id==="trend-raw"&&el.isConnected){trendRawOpen=el.open;return;}
   if(el.id==="plan-schedule"&&el.isConnected){planScheduleOpen=el.open;return;}
   if(!el.matches?.("details[data-debt-history]")||!el.isConnected)return;
   if(el.open)openDebtHistories.add(el.dataset.debtHistory);else openDebtHistories.delete(el.dataset.debtHistory);
 },true);
-function trends() {
+function historicalAverages() {
   return (
-    '<h1>Historical averages</h1><div class="notice">Averages include months with recorded numeric values in the relevant category; forecasts are excluded. Open entries may still be unpaid.</div><div class="panel scroll history-scroll"><table class="matrix history-matrix"><thead><tr><th class="sticky">Year</th><th>Avg income</th><th>Avg bills</th><th>Avg after bills</th></tr></thead><tbody>' +
+    '<h3>Historical averages</h3><div class="notice">Averages include months with recorded numeric values in the relevant category; forecasts are excluded. Open entries may still be unpaid.</div><div class="panel scroll history-scroll"><table class="matrix history-matrix"><thead><tr><th class="sticky">Year</th><th>Avg income</th><th>Avg bills</th><th>Avg after bills</th></tr></thead><tbody>' +
     Object.keys(db.years)
       .sort()
       .reverse()
@@ -733,6 +734,89 @@ function trends() {
     patterns()
   );
 }
+
+// Historical analysis: recorded values only, missing is not zero.
+const TREND_METRICS={bills:"Gross bills",income:"Gross income",after:"After bill pay",debt:"Debt payments"};
+let trendYear=null,trendCompare="",trendMetric="bills",trendItem="",trendMonth=0,trendRawOpen=false;
+function trendKey(r){return JSON.stringify([r.kind,r.name]);}
+function trendCatalog(years){
+  const map=new Map();
+  for(const y of Object.values(years))for(const r of y.rows)map.set(trendKey(r),{key:trendKey(r),name:r.name,kind:r.kind});
+  return [...map.values()].sort((a,b)=>a.name.localeCompare(b.name)||a.kind.localeCompare(b.kind));
+}
+function trendSeries(years,y,metric,item){
+  const rows=years[y]?.rows||[];
+  const relevant=r=>metric==="item"?trendKey(r)===item:metric==="income"?r.kind==="income":metric==="debt"?r.kind==="bill"&&r.include&&r.debt:metric==="bills"?r.kind==="bill"&&r.include:r.kind==="income"||(r.kind==="bill"&&r.include);
+  return Array.from({length:12},(_,m)=>{
+    const active=rows.filter(r=>relevant(r)&&(r.annualMonth===null||r.annualMonth===m));
+    const known=active.filter(r=>r.months[m].status!=="forecast"&&Number.isFinite(r.months[m].amount));
+    const income=known.filter(r=>r.kind==="income"),bills=known.filter(r=>r.kind==="bill");
+    const total=xs=>xs.reduce((n,r)=>n+Math.round(r.months[m].amount*100),0);
+    const value=metric==="after"?(income.length&&bills.length?total(income)-total(bills):null):known.length?total(known):null;
+    return {value,known:known.length,expected:active.length,forecast:active.filter(r=>r.months[m].status==="forecast").length,partial:known.length<active.length};
+  });
+}
+function trendStats(series){
+  const valid=series.filter(p=>p.value!==null),values=valid.map(p=>p.value),total=values.reduce((a,b)=>a+b,0);
+  return {count:values.length,total:values.length?total:null,avg:values.length?total/values.length:null,min:values.length?Math.min(...values):null,max:values.length?Math.max(...values):null,partial:valid.filter(p=>p.partial).length};
+}
+function trendMatched(a,b){
+  const pairs=a.map((p,i)=>[p,b[i]]).filter(([x,y])=>x.value!==null&&y&&y.value!==null);
+  return {count:pairs.length,delta:pairs.length?pairs.reduce((n,[x,y])=>n+x.value-y.value,0):null,partial:pairs.filter(([x,y])=>x.partial||y.partial).length};
+}
+const trendMoney=v=>money(v===null?null:v/100);
+const trendSigned=v=>v===null?"—":(v>0?"+":v<0?"−":"")+trendMoney(Math.abs(v));
+function trendChart(a,b,yr,other){
+  const values=[...a,...b].filter(p=>p.value!==null).map(p=>p.value);
+  if(!values.length)return '<div class="trend-empty">No recorded amounts for this selection.</div>';
+  const lo=Math.min(0,...values),hi=Math.max(0,...values),span=hi-lo||1;
+  const x=i=>45+i*23,y=v=>12+(hi-v)/span*130;
+  function draw(points,cls){
+    return points.map((p,i)=>{
+      if(p.value===null)return "";
+      const prev=points[i-1],style=cls+(p.partial?" trend-incomplete":"");
+      const line=prev&&prev.value!==null?'<line class="'+cls+(prev.partial||p.partial?" trend-incomplete":"")+'" x1="'+x(i-1)+'" y1="'+y(prev.value)+'" x2="'+x(i)+'" y2="'+y(p.value)+'"/>':"";
+      return line+'<circle class="'+style+'" cx="'+x(i)+'" cy="'+y(p.value)+'" r="3"/>';
+    }).join("");
+  }
+  const axis=v=>{const n=v/100;return Math.abs(n)>=1000?(n/1000).toLocaleString("en-US",{maximumFractionDigits:1})+"k":n.toLocaleString("en-US",{maximumFractionDigits:1});};
+  const ticks=[hi,(hi+lo)/2,lo].filter((v,i,all)=>all.indexOf(v)===i);
+  return '<svg class="trend-chart" viewBox="0 0 320 170" role="img" aria-label="'+esc("Monthly amounts in "+yr+(other?" and "+other:"")+". Exact values are below.")+'">'+
+    ticks.map(v=>'<line class="trend-grid" x1="45" y1="'+y(v)+'" x2="298" y2="'+y(v)+'"/><text x="40" y="'+(y(v)+3)+'" text-anchor="end">'+esc(axis(v))+'</text>').join("")+
+    (lo<0&&hi>0?'<line class="trend-zero" x1="45" y1="'+y(0)+'" x2="298" y2="'+y(0)+'"/>':'')+
+    '<line class="trend-selected" x1="'+x(trendMonth)+'" y1="9" x2="'+x(trendMonth)+'" y2="145"/>'+
+    draw(b,"trend-secondary")+draw(a,"trend-primary")+
+    [0,2,4,6,8,11].map(i=>'<text x="'+x(i)+'" y="163" text-anchor="middle">'+MONTHS[i].slice(0,3)+'</text>').join("")+'</svg>';
+}
+function trendOption(v,label,selected){return '<option value="'+esc(v)+'"'+(String(v)===String(selected)?' selected':'')+'>'+esc(label)+'</option>';}
+function trendCoverage(p){return p.value===null?(p.expected===0?"Not scheduled":"No recorded total · "+p.known+" / "+p.expected+" entries"):(p.known+" / "+p.expected+" recorded"+(p.forecast?" · "+p.forecast+" forecast excluded":""));}
+function trends(){
+  const years=Object.keys(db.years).sort().reverse();
+  if(!years.includes(String(trendYear)))trendYear=years.includes(String(year))?String(year):years[0];
+  if(!years.includes(trendCompare)||trendCompare===trendYear)trendCompare="";
+  const catalog=trendCatalog(db.years);
+  if(!catalog.some(x=>x.key===trendItem))trendItem=catalog[0]?.key||"";
+  const item=catalog.find(x=>x.key===trendItem),label=trendMetric==="item"?item?.name||"Line item":TREND_METRICS[trendMetric];
+  const a=trendSeries(db.years,trendYear,trendMetric,trendItem),b=trendCompare?trendSeries(db.years,trendCompare,trendMetric,trendItem):[];
+  const stats=trendStats(a),matched=trendMatched(a,b);
+  const select=(id,title,options)=>'<label>'+title+'<select id="'+id+'">'+options+'</select></label>';
+  const picked=[[trendYear,a[trendMonth]],...(trendCompare?[[trendCompare,b[trendMonth]]]:[])];
+  const value=p=>trendMoney(p.value)+(p.value!==null&&p.partial?' <sup>*</sup>':'');
+  return '<div class="trend-workspace"><div><h1>Historical insights</h1><div class="eyebrow">Recorded amounts · forecasts excluded</div></div>'+
+    '<div class="panel trend-controls">'+select("trend-metric","Explore",Object.entries(TREND_METRICS).map(([v,n])=>trendOption(v,n,trendMetric)).join("")+trendOption("item","Individual line item",trendMetric))+
+    (trendMetric==="item"?select("trend-item","Line item",catalog.map(x=>trendOption(x.key,x.name+" · "+x.kind,trendItem)).join(""))+'<small>Matched by exact name and type across years. Duplicate matching entries are added; renamed entries remain separate.</small>':'')+
+    '<div class="trend-control-pair">'+select("trend-year","Year",years.map(y=>trendOption(y,y,trendYear)).join(""))+select("trend-compare","Compare with",trendOption("","None",trendCompare)+years.filter(y=>y!==trendYear).map(y=>trendOption(y,y,trendCompare)).join(""))+'</div></div>'+
+    '<section class="panel trend-hero"><small>'+esc(label)+' · '+esc(trendYear)+'</small><strong class="trend-average">'+trendMoney(stats.avg)+'</strong><small>Average per recorded month · '+stats.count+' of 12'+(stats.partial?' · '+stats.partial+' incomplete':'')+'</small>'+
+    trendChart(a,b,trendYear,trendCompare)+'<div class="trend-legend"><span><i class="trend-swatch"></i>'+esc(trendYear)+'</span>'+(trendCompare?'<span><i class="trend-swatch secondary-swatch"></i>'+esc(trendCompare)+'</span>':'')+'<span>Gaps = missing · hollow / dashed = incomplete</span></div>'+
+    '<div class="trend-stats">'+debtMetric("Recorded total",trendMoney(stats.total))+debtMetric("Lowest month",trendMoney(stats.min))+debtMetric("Highest month",trendMoney(stats.max))+'</div>'+
+    (trendCompare?'<div class="trend-comparison">'+debtMetric("Difference · matched months",trendSigned(matched.delta))+'<small>'+matched.count+' matching months'+(matched.partial?' · '+matched.partial+' incomplete':'')+'. '+esc(trendYear)+' minus '+esc(trendCompare)+'.</small></div>':'')+'</section>'+
+    '<section class="panel trend-month-panel"><h2>Monthly breakdown</h2><small>Tap a month to see recording coverage.</small><div class="trend-months"><div class="trend-month-row trend-month-header"><span>Month</span><span>'+esc(trendYear)+'</span>'+(trendCompare?'<span>'+esc(trendCompare)+'</span>':'')+'</div>'+
+    a.map((p,i)=>'<button type="button" class="trend-month-row'+(i===trendMonth?' active':'')+'" data-act="trendMonth" data-m="'+i+'" aria-pressed="'+(i===trendMonth)+'"><span>'+MONTHS[i].slice(0,3)+'</span><span>'+value(p)+'</span>'+(trendCompare?'<span>'+value(b[i])+'</span>':'')+'</button>').join("")+'</div>'+
+    '<div class="trend-detail"><h3>'+MONTHS[trendMonth]+'</h3><div class="trend-detail-grid">'+picked.map(([yr,p])=>'<div><small>'+esc(yr)+'</small><strong>'+trendMoney(p.value)+'</strong><small>'+esc(trendCoverage(p))+'</small></div>').join("")+'</div>'+
+    (trendCompare?'<small>Difference: '+trendSigned(a[trendMonth].value===null||b[trendMonth].value===null?null:a[trendMonth].value-b[trendMonth].value)+'</small>':'')+'</div><small>* Incomplete: scheduled entries are missing or forecast. Recorded amounts may still be unpaid.</small></section>'+
+    '<details class="panel trend-raw" id="trend-raw"'+(trendRawOpen?' open':'')+'><summary>Raw tables & annual averages</summary>'+historicalAverages()+patterns(trendYear)+'</details></div>';
+}
+
 // Keep one scroll position per annual year for this app session.
 const annualPositions=new Map();
 let annualGestureActive=false, stopAnnualGesture=null;
@@ -1342,7 +1426,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.25//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.26//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
@@ -1537,6 +1621,9 @@ document.addEventListener("click", (ev) => {
     case "ics":
       exportICS();
       break;
+    case "trendMonth":
+      if(Number.isInteger(m)&&m>=0&&m<12){trendMonth=m;render();document.querySelector('[data-act="trendMonth"][data-m="'+m+'"]')?.focus({preventScroll:true});}
+      break;
     case "planNew":openPlanEditor();break;
     case "planCopy":openPlanEditor(debtPlans.find(p=>p.id===id));break;
     case "planSelect":selectedPlanId=id;planPage=0;planScheduleOpen=false;planScheduleMode="live";render();break;
@@ -1586,6 +1673,14 @@ document.addEventListener("keydown", (ev) => {
   }
 });
 document.addEventListener("change", (ev) => {
+  const t=ev.target;
+  if(["trend-metric","trend-item","trend-year","trend-compare"].includes(t.id)){
+    if(t.id==="trend-metric"&&(t.value==="item"||Object.hasOwn(TREND_METRICS,t.value)))trendMetric=t.value;
+    if(t.id==="trend-item")trendItem=t.value;
+    if(t.id==="trend-year"){trendYear=t.value;if(trendCompare===trendYear)trendCompare="";}
+    if(t.id==="trend-compare")trendCompare=t.value;
+    render();document.getElementById(t.id)?.focus({preventScroll:true});return;
+  }
   if (busy && ["year","month"].includes(ev.target.id)) {render();return;}
   if (ev.target.id === "year") {
     const selected=Number(ev.target.value),motion=selected>year?"forward":selected<year?"back":"";
@@ -1613,16 +1708,15 @@ function convert(data, toCents = false) {
   }
   return d;
 }
-function patterns() {
+function patterns(selectedYear=year) {
   return (
-    "<h2>Utility spending · " +
-    year +
-    "</h2>" +
-    monthNav() +
+    "<h3>Recorded and forecast bills · " +
+    esc(selectedYear) +
+    "</h3>" +
     '<div class="panel scroll history-scroll"><table class="matrix history-matrix"><thead><tr><th class="sticky">Monthly bills</th>' +
     MONTHS.map((m) => "<th>" + m.slice(0, 3) + "</th>").join("") +
     "</tr></thead><tbody>" +
-    records()
+    db.years[selectedYear].rows
       .filter((r) => r.kind === "bill" && r.include)
       .sort(
         (a, b) =>
