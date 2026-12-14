@@ -1628,6 +1628,7 @@ document.addEventListener("click", (ev) => {
     case "pushSettings":openPushSettings();break;
     case "pushTest":testPush();break;
     case "pushDisable":disablePush();break;
+    case "pushRenew":renewPush();break;
     case "planNew":openPlanEditor();break;
     case "planCopy":openPlanEditor(debtPlans.find(p=>p.id===id));break;
     case "planSelect":selectedPlanId=id;planPage=0;planScheduleOpen=false;planScheduleMode="live";render();break;
@@ -1792,6 +1793,7 @@ async function openPushSettings(){
       check("details","Show bill names and amounts")+
       '<small>Central time. Financial details may be visible on the Lock Screen. Reminders never confirm bank transactions.</small>'+
       (enabled?'<p class="muted">Last send: '+esc(d.lastResult||"Not tested")+'</p><button type="button" data-act="pushTest">Send test notification</button><button type="button" class="danger" data-act="pushDisable">Disable on this device</button>':'<small>Saving will ask iOS to allow notifications. You can turn them off anytime.</small>')+
+      (pushSubscription?'<button type="button" data-act="pushRenew">Renew browser subscription</button><small>Use renewal if an old subscription has expired. Then enable again.</small>':'')+
       '</div>',()=>{},"This device · opt-in only",true);
     form.querySelector("#push-draft").style.display="grid";
     form.querySelector("#push-draft").style.gap="10px";
@@ -1828,7 +1830,30 @@ async function testPush(){
     pushState=await api("notifications",{action:"test",id:pushId()});
     const result=pushState.testResult;
     alert(result==="accepted"?"Push service accepted the test. Check Notification Center; receipt is not yet confirmed.":result==="expired"?"Subscription expired. Enable notifications again.":"Test not accepted. Check Core configuration.");
-    if(result==="expired"){dirty=false;dialog.close();render();}
+    if(result==="expired"){
+      // Do not re-register a browser subscription known to have expired.
+      try{if(pushSubscription){await pushSubscription.unsubscribe();}}catch(_){}
+      pushSubscription=null;dirty=false;dialog.close();render();
+    }
+  }catch(e){alert(e.message);}
+  finally{busy=false;}
+}
+async function renewPush(){
+  if(busy||!pushRegistration||!confirm("Renew this browser subscription? You will need to enable notifications again."))return;
+  busy=true;
+  try{
+    // Disable delivery first; then revoke the browser registration.
+    if(pushDevice())pushState=await api("notifications",{action:"disable",id:pushId()});
+    const old=await pushRegistration.pushManager.getSubscription();
+    if(old){
+      await old.unsubscribe();
+      if(await pushRegistration.pushManager.getSubscription())throw Error("Browser subscription could not be removed. Try renewal again.");
+    }
+    pushSubscription=null;
+    // Preserve the switches/day/hour already in the open editor.
+    form.querySelector('button[type="submit"]').textContent="Enable";
+    form.querySelectorAll('[data-act="pushTest"],[data-act="pushDisable"],[data-act="pushRenew"]').forEach(el=>el.remove());
+    notice("Old subscription removed. Tap Enable to create a fresh one.");
   }catch(e){alert(e.message);}
   finally{busy=false;}
 }

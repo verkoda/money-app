@@ -1,5 +1,5 @@
 """Opt-in Web Push transport and RESERVE rules. No ledger writes or cached pages."""
-import base64, datetime as dt, json, os, re, time
+import base64, datetime as dt, hashlib, json, os, re, time
 from pathlib import Path
 from urllib.parse import urlsplit
 from contextlib import closing
@@ -9,11 +9,13 @@ from core import check, connect, read
 CENTRAL = ZoneInfo("America/Chicago")
 DEFAULTS = dict(auto=True, debt=True, details=False, hour=7, day=1)
 MAX_DEVICES = 8
+TEST_COOLDOWN = 60
 
 
 def init_notifications(db):
     db.execute("create table if not exists push_devices(id text primary key, endpoint text unique not null, subscription text not null, prefs text not null, last_result text, last_test integer not null default 0)")
     db.execute("create table if not exists push_delivery(device text not null, event text not null, created integer not null, result text not null, primary key(device,event))")
+    db.execute("create table if not exists push_test_cooldown(digest text primary key, tested integer not null)")
 
 
 def settings(body):
@@ -140,14 +142,46 @@ def due_events(ledger, now, prefs):
         yield "debt:"+stamp[:7],payload("Monthly debt review","Verify your recorded balances and refresh your debt resolution projections.","debt-"+stamp[:7])
 
 
+def cooldown_digests(ident, endpoint):
+    # No raw endpoint or browser identifier is retained by the cooldown table.
+    return tuple(hashlib.sha256((kind + ":" + value).encode()).hexdigest()
+                 for kind,value in (("device",ident),("endpoint",endpoint)))
+
+
+def prune_cooldowns(db, now):
+    db.execute("delete from push_test_cooldown where tested <= ?",(now-TEST_COOLDOWN,))
+
+
+def recent_test(db, ident, endpoint, recorded=0):
+    a,b=cooldown_digests(ident,endpoint)
+    return max(recorded,db.execute("select coalesce(max(tested),0) from push_test_cooldown where digest in (?,?)",(a,b)).fetchone()[0])
+
+
+def remember_test(db, ident, endpoint, tested):
+    if tested:
+        for digest in cooldown_digests(ident,endpoint):
+            db.execute("insert into push_test_cooldown values(?,?) on conflict(digest) do update set tested=max(tested,excluded.tested)",(digest,tested))
+
+
 def deliver(db, ident, sub, event, message, conf, sender=send_push, ttl=3600, now=None):
-    # Claim before the network request. A crash or ambiguous failure is never retried
-    # automatically, preventing duplicate interruptions; status remains inspectable.
+    # The claim is the linearization point: a committed preference edit before
+    # this transaction wins. Already claimed/in-flight pushes cannot be recalled.
+    # Never hold the write lock during provider I/O.
     now=int(time.time()) if now is None else now
     with db:
         db.execute("begin immediate")
-        if not db.execute("select 1 from push_devices where id=? and endpoint=?",(ident,sub["endpoint"])).fetchone():
+        current=db.execute("select subscription,prefs from push_devices where id=? and endpoint=?",(ident,sub["endpoint"])).fetchone()
+        if not current or json.loads(current[0]) != sub:
             return "disabled"
+        raw=current[0]
+        if event.startswith(("auto:","debt:")):
+            _,ledger=read(db)
+            eligible=dict(due_events(ledger,dt.datetime.fromtimestamp(now,dt.timezone.utc),settings(json.loads(current[1]))))
+            message=eligible.get(event)
+            if message is None:
+                return "disabled"
+        elif not event.startswith("test:") or message is None:
+            raise ValueError("Invalid notification event")
         if not db.execute("insert or ignore into push_delivery values(?,?,?,?)",(ident,event,now,"claimed")).rowcount:
             return "duplicate"
     try:
@@ -159,54 +193,83 @@ def deliver(db, ident, sub, event, message, conf, sender=send_push, ttl=3600, no
     with db:
         db.execute("begin immediate")
         db.execute("update push_delivery set result=? where device=? and event=?",(result,ident,event))
-        db.execute("update push_devices set last_result=? where id=? and endpoint=?",(result,ident,sub["endpoint"]))
+        # An in-flight response must never change or delete a newer subscription,
+        # even when a provider reuses the endpoint with different encryption keys.
+        db.execute("update push_devices set last_result=? where id=? and subscription=?",(result,ident,raw))
         if result=="expired":
-            db.execute("delete from push_devices where id=? and endpoint=?",(ident,sub["endpoint"]))
+            db.execute("delete from push_devices where id=? and subscription=?",(ident,raw))
     return result
 
 
-def tick(db, now, conf, sender=send_push):
+def tick(db, now, conf, sender=send_push, clock=None):
     if not conf:
         return
-    _,ledger=read(db)
-    rows=db.execute("select id,subscription,prefs from push_devices").fetchall()
-    for ident,raw,p in rows:
+    # Snapshot registrations only. No preference or payload snapshot survives
+    # across sends. Production refreshes wall time before each individual claim.
+    rows=db.execute("select id,subscription from push_devices order by id").fetchall()
+    for ident,raw in rows:
         sub=json.loads(raw)
-        for event,message in due_events(ledger,now,settings(json.loads(p))):
-            deliver(db,ident,sub,event,message,conf,sender,now=int(now.timestamp()))
-    db.execute("delete from push_delivery where created < ?",(int(now.timestamp())-90*86400,))
+        for category in ("auto","debt"):
+            at=clock() if clock else now
+            stamp=at.astimezone(CENTRAL).date().isoformat()
+            event=category+":"+(stamp if category=="auto" else stamp[:7])
+            deliver(db,ident,sub,event,None,conf,sender,now=int(at.timestamp()))
+    cutoff=int((clock() if clock else now).timestamp())
+    with db:
+        db.execute("begin immediate")
+        db.execute("delete from push_delivery where created < ?",(cutoff-90*86400,))
+        prune_cooldowns(db,cutoff)
 
 
 def change(db, body):
     action=body.get("action")
     ident=device_id(body.get("id"))
+    now=int(time.time())
     if action=="disable":
-        db.execute("delete from push_devices where id=?",(ident,))
+        with db:
+            db.execute("begin immediate")
+            prune_cooldowns(db,now)
+            old=db.execute("select endpoint,last_test from push_devices where id=?",(ident,)).fetchone()
+            if old and now-old[1]<TEST_COOLDOWN:
+                remember_test(db,ident,old[0],old[1])
+            db.execute("delete from push_devices where id=?",(ident,))
         return public_status(db)
     conf=transport_config()
     check(conf is not None,"Push transport not configured on Core")
     if action=="enable":
         sub=subscription(body.get("subscription"))
         prefs=settings(body.get("prefs"))
+        endpoint=sub["endpoint"]
+        raw=json.dumps(sub)
         with db:
             db.execute("begin immediate")
-            existing=db.execute("select id from push_devices where endpoint=?",(sub["endpoint"],)).fetchone()
-            if existing and existing[0]!=ident:
-                db.execute("delete from push_devices where id=?",(existing[0],))
-                # Preserve today's delivery receipts if local browser identity changed.
-                db.execute("insert or ignore into push_delivery select ?,event,created,result from push_delivery where device=?",(ident,existing[0]))
-            check(db.execute("select 1 from push_devices where id=?",(ident,)).fetchone() or db.execute("select count(*) from push_devices").fetchone()[0]<MAX_DEVICES,"Device limit reached")
-            db.execute("insert into push_devices(id,endpoint,subscription,prefs) values(?,?,?,?) on conflict(id) do update set endpoint=excluded.endpoint,subscription=excluded.subscription,prefs=excluded.prefs",(ident,sub["endpoint"],json.dumps(sub),json.dumps(prefs)))
+            prune_cooldowns(db,now)
+            source=db.execute("select id,last_test from push_devices where endpoint=?",(endpoint,)).fetchone()
+            target=db.execute("select endpoint,last_test,subscription from push_devices where id=?",(ident,)).fetchone()
+            last=recent_test(db,ident,endpoint,max(source[1] if source else 0,target[1] if target else 0))
+            if source:
+                last=max(last,recent_test(db,source[0],endpoint,source[1]))
+            if target:
+                last=max(last,recent_test(db,ident,target[0],target[1]))
+            if source and source[0]!=ident:
+                db.execute("delete from push_devices where id=?",(source[0],))
+                # Union receipts rather than replacing either device's history.
+                db.execute("insert or ignore into push_delivery select ?,event,created,result from push_delivery where device=?",(ident,source[0]))
+            check(target or db.execute("select count(*) from push_devices").fetchone()[0]<MAX_DEVICES,"Device limit reached")
+            db.execute("insert into push_devices(id,endpoint,subscription,prefs,last_test) values(?,?,?,?,?) on conflict(id) do update set endpoint=excluded.endpoint,subscription=excluded.subscription,prefs=excluded.prefs,last_test=excluded.last_test,last_result=case when push_devices.subscription=excluded.subscription then push_devices.last_result else null end",(ident,endpoint,raw,json.dumps(prefs),last))
+            if now-last<TEST_COOLDOWN:
+                remember_test(db,ident,endpoint,last)
     elif action=="prefs":
         prefs=settings(body.get("prefs"))
         check(db.execute("update push_devices set prefs=? where id=?",(json.dumps(prefs),ident)).rowcount==1,"Enable this device first")
     elif action=="test":
-        now=int(time.time())
         with db:
             db.execute("begin immediate")
-            found=db.execute("select subscription,last_test from push_devices where id=?",(ident,)).fetchone()
+            prune_cooldowns(db,now)
+            found=db.execute("select subscription,last_test,endpoint from push_devices where id=?",(ident,)).fetchone()
             check(found is not None,"Enable this device first")
-            check(now-found[1]>=60,"Wait 60 seconds between tests")
+            check(now-recent_test(db,ident,found[2],found[1])>=TEST_COOLDOWN,"Wait 60 seconds between tests")
+            remember_test(db,ident,found[2],now)
             db.execute("update push_devices set last_test=? where id=?",(now,ident))
         result=deliver(db,ident,json.loads(found[0]),"test:"+str(now),payload("RESERVE notifications","Your notification channel is working if you can read this.","test"),conf,ttl=120,now=now)
         return dict(**public_status(db),testResult=result)
@@ -223,7 +286,7 @@ def run_scheduler(database, maintenance, stop):
             conf=transport_config()
             if conf and not maintenance.exists():
                 with closing(connect(database)) as db:
-                    tick(db,dt.datetime.now(dt.timezone.utc),conf)
+                    tick(db,dt.datetime.now(dt.timezone.utc),conf,clock=lambda:dt.datetime.now(dt.timezone.utc))
         except Exception as e:
             # Never log subscriptions, payloads, amounts, or private keys.
             print("Notification scheduler: "+type(e).__name__,flush=True)
