@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.19",
+const VERSION = "0.0.20",
   MONTHS = [
     "January",
     "February",
@@ -664,21 +664,64 @@ function wireAnnualTouch(s){
   s.addEventListener("touchcancel",stop,{passive:true});
   s.addEventListener("click",e=>{if(e.detail!==0&&performance.now()<blockedUntil){e.preventDefault();e.stopPropagation();}},true);
 }
-function render({jumpToMonth=false}={}) {
+// Keep the rail mounted across data refreshes so the copper marker can glide.
+const NAV_ICONS = {
+  "ledger": "<rect x=\"5\" y=\"3\" width=\"14\" height=\"18\" rx=\"2\"/><path d=\"M8 8h8M8 12h8M8 16h5\"/>",
+  "annual": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M3 9h18M9 9v11M15 9v11M3 14h18\"/>",
+  "calendar": "<rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M7 3v4m10-4v4M3 10h18M8 14h2m4 0h2m-8 3h2\"/>",
+  "debt": "<rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"3\"/><path d=\"M3 10h18M7 15h4\"/>",
+  "trends": "<path d=\"M4 20V12m5 8V7m5 13v-5m5 5V4\"/>",
+  "settings": "<circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2\"/><circle cx=\"12\" cy=\"12\" r=\"8\"/>"
+};
+function renderNav() {
+  const nav = $("#nav");
+  let rail = nav.querySelector(".nav-rail");
+  if (!rail) {
+    nav.innerHTML = '<div class="nav-rail">' + TABS.map(([k,n]) =>
+      '<button type="button" data-act="tab" data-id="'+k+'"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'+NAV_ICONS[k]+'</svg><span>'+n+'</span></button>'
+    ).join("") + '</div>';
+    rail=nav.firstElementChild;
+  }
+  if(rail.dataset.active!==tab){
+    rail.dataset.active=tab;
+    for(const button of rail.querySelectorAll("button")){
+      const selected=button.dataset.id===tab;
+      button.classList.toggle("active",selected);
+      if(selected)button.setAttribute("aria-current","page");else button.removeAttribute("aria-current");
+    }
+  }
+}
+let motionPhase=false, statusMotion=null;
+function statusElement(id,m){
+  return Array.from(document.querySelectorAll('button[data-act="cycleStatus"]')).find(el=>el.dataset.id===id&&Number(el.dataset.m)===m);
+}
+function applyStatusMotion(){
+  if(!statusMotion)return;
+  const elapsed=performance.now()-statusMotion.start;
+  if(elapsed>=160 || theme!=="dark" || document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches){statusMotion=null;return;}
+  const button=statusElement(statusMotion.id,statusMotion.m);
+  if(!button || !button.classList.contains(statusMotion.to))return;
+  button.style.setProperty("--status-from-color",statusMotion.color);
+  button.style.setProperty("--status-from-bg",statusMotion.background);
+  button.style.setProperty("--status-from-border",statusMotion.border);
+  button.style.setProperty("--status-motion-delay",(-elapsed)+"ms");
+  button.classList.add("status-morph");
+}
+function render({jumpToMonth=false,motion=""}={}) {
   cancelStatusHold();
   captureAnnualPosition();
   document.body.classList.toggle("light", theme === "light");
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f5e8d8" : "#0A0605");
-  $("#nav").innerHTML = TABS.map(
-    ([k, n]) =>
-      '<button data-act="tab" data-id="' +
-      k +
-      '" class="' +
-      (k === tab ? "active" : "") +
-      '">' +
-      n +
-      "</button>",
-  ).join("");
+  renderNav();
+  const app=$("#app");
+  if(motion && theme==="dark" && !document.hidden){
+    motionPhase=!motionPhase;
+    app.dataset.motionDirection=motion;
+    app.dataset.motion=motionPhase?"a":"b";
+  }else{
+    delete app.dataset.motion;
+    delete app.dataset.motionDirection;
+  }
   $("#app").innerHTML =
     (db.demo
       ? '<div class="notice no-print">DEMO MODE · fictional financial data</div>'
@@ -690,6 +733,7 @@ function render({jumpToMonth=false}={}) {
     if(jumpToMonth||!saved)jumpAnnualMonth(annualScroll,month);
     wireAnnualTouch(annualScroll);
   }
+  applyStatusMotion();
 }
 const dialog = $("#editor"),
   form = $("#form");
@@ -1108,7 +1152,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.19//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.20//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
@@ -1211,28 +1255,29 @@ document.addEventListener("click", (ev) => {
     m = Number(el.dataset.m);
   switch (a) {
     case "tab":
+      if(tab===id)break;
       tab = id;
-      render();
+      render({motion:"tab"});
       window.scrollTo(0, 0);
       break;
     case "prev":
       if (month > 0) {
         month--;
-        render({jumpToMonth:true});
+        render({jumpToMonth:true,motion:"back"});
       } else if (db.years[year - 1]) {
         year--;
         month = 11;
-        render({jumpToMonth:true});
+        render({jumpToMonth:true,motion:"back"});
       }
       break;
     case "next":
       if (month < 11) {
         month++;
-        render({jumpToMonth:true});
+        render({jumpToMonth:true,motion:"forward"});
       } else if (db.years[year + 1]) {
         year++;
         month = 0;
-        render({jumpToMonth:true});
+        render({jumpToMonth:true,motion:"forward"});
       }
       break;
     case "newyear":
@@ -1340,12 +1385,14 @@ document.addEventListener("keydown", (ev) => {
 document.addEventListener("change", (ev) => {
   if (busy && ["year","month"].includes(ev.target.id)) {render();return;}
   if (ev.target.id === "year") {
-    year = Number(ev.target.value);
-    render({jumpToMonth:true});
+    const selected=Number(ev.target.value),motion=selected>year?"forward":selected<year?"back":"";
+    year = selected;
+    render({jumpToMonth:true,motion});
   }
   if (ev.target.id === "month") {
-    month = Number(ev.target.value);
-    render({jumpToMonth:true});
+    const selected=Number(ev.target.value),motion=selected>month?"forward":selected<month?"back":"";
+    month = selected;
+    render({jumpToMonth:true,motion});
   }
 });
 function convert(data, toCents = false) {
@@ -1458,6 +1505,15 @@ async function cycleStatus(id,m,requested=null) {
   if(!r || !Number.isInteger(m) || m<0 || m>11 || !applies(r,m))return;
   const next=requested===null?nextStatus(r.months[m].status):requested;
   if(!STATUS_MENU.includes(next)||next===r.months[m].status)return;
+  // The old DOM still represents the previous state. Capture just this pill.
+  statusMotion=null;
+  if(theme==="dark"&&!document.hidden&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
+    const old=statusElement(id,m);
+    if(old){
+      const styles=getComputedStyle(old);
+      statusMotion={id,m,to:next,start:performance.now(),color:styles.color,background:styles.backgroundColor,border:styles.borderTopColor};
+    }
+  }
   r.months[m].status=next;
   statusGeneration++;
   renderStatusUpdate(id,m);
