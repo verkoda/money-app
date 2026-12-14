@@ -1,0 +1,24 @@
+"use strict";
+const fs=require("node:fs"),assert=require("node:assert/strict");
+const source=fs.readFileSync(require("node:path").join(__dirname,"app.js"),"utf8");
+const start=source.indexOf("let noticeTimer=0;"),end=source.indexOf("async function api(",start);
+assert(start>=0&&end>start);
+const harness=`let updated=false,failed=false,online=true,busy=false,dialog={open:false};
+let seq=0,timers=new Map();
+const alertEl={textContent:"",append(...args){this.textContent+=args.map(x=>typeof x==="string"?x:x.textContent).join("");}};
+const $=()=>alertEl, document={createElement:()=>({textContent:""})};
+const setTimeout=(fn,delay)=>{const id=++seq;timers.set(id,{fn,delay});return id;};
+const clearTimeout=id=>timers.delete(id);
+const fire=()=>{for(const [id,t] of [...timers]){timers.delete(id);t.fn();}};
+`;
+const checks=`
+notice("Saved",3000);assert.equal(alertEl.textContent,"Saved");assert.equal([...timers.values()][0].delay,3000);fire();assert.equal(alertEl.textContent,"");
+notice("Saved",3000);notice("New success",3000);assert.equal(timers.size,1);fire();assert.equal(alertEl.textContent,"");
+notice("Saved",3000);notice("Connection unavailable");fire();assert.equal(alertEl.textContent,"Connection unavailable");
+online=false;notice("Saved",3000);assert.equal(alertEl.textContent,"Connection unavailable");online=true;
+notice("Unsaved changes");failed=true;notice("Saved",3000);assert.equal(alertEl.textContent,"Unsaved changes");failed=false;
+updated=true;notice("New version available");notice("Saved",3000);fire();assert.equal(alertEl.textContent,"New version available Reload");
+updated=false;notice("");assert.equal(alertEl.textContent,"");assert.equal(timers.size,0);
+`;
+new Function("assert",harness+source.slice(start,end)+checks)(assert);
+console.log("Transient notice regression checks passed.");

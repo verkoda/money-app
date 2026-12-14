@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.30",
+const VERSION = "0.0.31",
   MONTHS = [
     "January",
     "February",
@@ -1427,7 +1427,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.30//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.31//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
@@ -1827,7 +1827,7 @@ async function submitPush(){
     }
     // Re-register existing subscriptions too, so a lost server record can be repaired.
     pushState=await api("notifications",{action:"enable",id:pushId(),subscription:pushSubscription.toJSON(),prefs});
-    dirty=false;dialog.close();render();notice("Notification preferences saved.");
+    dirty=false;dialog.close();render();notice("Notification preferences saved.",3000);
   }catch(e){alert("Could not enable notifications: "+e.message);}
   finally{busy=false;}
 }
@@ -1866,7 +1866,7 @@ async function renewPush(){
     // Preserve the switches/day/hour already in the open editor.
     form.querySelector('button[type="submit"]').textContent="Enable";
     form.querySelectorAll('[data-act="pushTest"],[data-act="pushDisable"],[data-act="pushRenew"]').forEach(el=>el.remove());
-    notice("Old subscription removed. Tap Enable to create a fresh one.");
+    notice("Old subscription removed. Tap Enable to create a fresh one.",5000);
   }catch(e){alert(e.message);}
   finally{busy=false;}
 }
@@ -1876,7 +1876,7 @@ async function disablePush(){
   try{
     pushState=await api("notifications",{action:"disable",id:pushId()});
     try{await pushSubscription?.unsubscribe();}catch(_){}
-    pushSubscription=null;dirty=false;dialog.close();render();notice("Reminders disabled on this device.");
+    pushSubscription=null;dirty=false;dialog.close();render();notice("Reminders disabled on this device.",3000);
   }catch(e){alert(e.message);}
   finally{busy=false;}
 }
@@ -2024,9 +2024,20 @@ function setSaveFeedback(state){
   $("#save-label").textContent=labels[state];
   if(state==="saved")saveFeedbackTimer=setTimeout(()=>setSaveFeedback("idle"),2000);
 }
-function notice(message) {
+let noticeTimer=0;
+function notice(message, duration=0) {
+  // Persistent warnings must never be hidden by a success message.
+  if(duration>0 && (updated || failed || !online))return;
+  if(noticeTimer)clearTimeout(noticeTimer);
+  noticeTimer=0;
   // All general notices float above navigation; none change document flow.
   $("#alert").textContent = message;
+  if(duration>0 && message){
+    noticeTimer=setTimeout(()=>{
+      noticeTimer=0;
+      if($("#alert").textContent===message)$("#alert").textContent="";
+    },duration);
+  }
   if (updated && !busy && !failed && !dialog.open) {
     const b = document.createElement("button");
     b.textContent = "Reload";
