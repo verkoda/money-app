@@ -520,7 +520,7 @@ function debtCard(d){
     (history.length?'<div class="debt-history-list">'+history.map(([date,v])=>'<div><time datetime="'+esc(date)+'">'+esc(date)+'</time><strong>'+money(v)+'</strong></div>').join("")+'</div>':'<p class="muted">No recorded balance history.</p>')+'</details></article>';
 }
 // Debt plans: estimates only, integer cents, monthly interest and fixed budget.
-let debtPlans=[],selectedPlanId=null,planPage=0,planScheduleOpen=false;
+let debtPlans=[],selectedPlanId=null,planPage=0,planScheduleOpen=false,planScheduleMode="live";
 const PLAN_LIMIT=999999999999;
 const monthIndex=s=>Number(s.slice(0,4))*12+Number(s.slice(5,7))-1;
 const monthKey=i=>Math.floor(i/12)+"-"+String(i%12+1).padStart(2,"0");
@@ -529,7 +529,7 @@ const planMonthLabel=s=>MONTHS[monthIndex(s)%12]+" "+s.slice(0,4);
 const planMoney=c=>money(c==null?null:c/100);
 const planSum=a=>a.reduce((s,v)=>s+v,0);
 function projectDebt(accounts,budget,start){
-  const error=message=>({error:message,rows:[],payoff:{},complete:false});
+  const error=message=>({error:message,rows:[],payoff:Object.create(null),complete:false});
   if(!Number.isSafeInteger(budget)||budget<1||budget>PLAN_LIMIT||!/^\d{4}-(0[1-9]|1[0-2])$/.test(start))return error("Enter a valid monthly budget and first payment month.");
   if(!accounts.length||accounts.length>20||new Set(accounts.map(a=>a.id)).size!==accounts.length)return error("Choose 1–20 distinct accounts.");
   if(accounts.some(a=>!Number.isSafeInteger(a.balance)||a.balance<0||a.balance>PLAN_LIMIT||!Number.isSafeInteger(a.payment)||a.payment<0||a.payment>PLAN_LIMIT||!Number.isFinite(a.apr)||a.apr<0||a.apr>1000))return error("Selected accounts need recorded balances, monthly payments and APRs.");
@@ -565,7 +565,7 @@ function planResults(p){
   const baseline=projectDebt(p.accounts,p.budget,p.start);
   const accounts=livePlanAccounts(p);
   const liveStart=monthKey(Math.max(monthIndex(p.start),currentPlanMonth()+1));
-  const live=accounts.some(a=>!a)?{error:"A selected account is missing. The original plan is preserved; create a new scenario to change its targets.",rows:[],payoff:{},complete:false}:projectDebt(accounts,p.budget,liveStart);
+  const live=accounts.some(a=>!a)?{error:"A selected account is missing. The original plan is preserved; create a new scenario to change its targets.",rows:[],payoff:Object.create(null),complete:false}:projectDebt(accounts,p.budget,liveStart);
   return {baseline,live,accounts,liveStart};
 }
 function finishLabel(result){
@@ -584,27 +584,28 @@ function baselineComparison(p,results){
   if(actual.some(a=>!a||!Number.isSafeInteger(a.balance)))return "";
   return '<div class="plan-compare">'+debtMetric(label,planMoney(target))+debtMetric("Latest recorded balance",planMoney(planSum(actual.map(a=>a.balance))))+'</div><small class="muted">The latest recorded balances may be from different dates; this is a comparison, not a verified month-end result.</small>';
 }
-function planSchedule(p,result){
-  if(!result.rows.length)return "";
-  const pages=Math.ceil(result.rows.length/12);
-  const page=Math.min(planPage,pages-1);
+function planSchedule(p,results){
+  const result=planScheduleMode==="baseline"?results.baseline:results.live;
+  const pages=Math.max(1,Math.ceil(result.rows.length/12));
+  const page=Math.max(0,Math.min(planPage,pages-1));
   const rows=result.rows.slice(page*12,page*12+12);
   return '<details class="plan-schedule" id="plan-schedule"'+(planScheduleOpen?' open':'')+'><summary>Monthly projections <small>'+result.rows.length+' months</small></summary>'+
-    '<div class="history-scroll plan-table"><table class="matrix history-matrix"><thead><tr><th class="sticky">Month</th>'+p.accounts.map(a=>'<th>'+esc(a.name)+'</th>').join("")+'<th>Total left</th><th>Interest</th><th>Paid</th></tr></thead><tbody>'+
-    rows.map(r=>'<tr><td class="sticky">'+esc(planMonthLabel(r.date))+'</td>'+r.balances.map(v=>'<td>'+planMoney(v)+'</td>').join("")+'<td>'+planMoney(r.total)+'</td><td>'+planMoney(r.interest)+'</td><td>'+planMoney(r.paid)+'</td></tr>').join("")+'</tbody></table></div>'+
-    '<div class="plan-pager"><button type="button" data-act="planPrev"'+(page===0?' disabled':'')+'>‹ Previous</button><small>'+(page+1)+' / '+pages+'</small><button type="button" data-act="planNext"'+(page+1===pages?' disabled':'')+'>Next ›</button></div></details>';
+    '<div class="plan-presets plan-schedule-mode"><button type="button" data-act="planScheduleMode" data-id="live" aria-pressed="'+(planScheduleMode==="live")+'" class="'+(planScheduleMode==="live"?"active":"")+'">Current forecast</button><button type="button" data-act="planScheduleMode" data-id="baseline" aria-pressed="'+(planScheduleMode==="baseline")+'" class="'+(planScheduleMode==="baseline"?"active":"")+'">Original baseline</button></div>'+
+    (rows.length?'<small>Each account shows estimated end-of-month balance and payment.</small><div class="history-scroll plan-table"><table class="matrix history-matrix"><thead><tr><th class="sticky">Month</th>'+p.accounts.map(a=>'<th>'+esc(a.name)+'</th>').join("")+'<th>Total left</th><th>Interest</th><th>Total paid</th></tr></thead><tbody>'+
+    rows.map(r=>'<tr><td class="sticky">'+esc(planMonthLabel(r.date))+'</td>'+r.balances.map((v,i)=>'<td>'+planMoney(v)+'<small>Pay '+planMoney(r.payments[i])+'</small></td>').join("")+'<td>'+planMoney(r.total)+'</td><td>'+planMoney(r.interest)+'</td><td>'+planMoney(r.paid)+'</td></tr>').join("")+'</tbody></table></div>'+
+    '<div class="plan-pager"><button type="button" data-act="planPrev"'+(page===0?' disabled':'')+'>‹ Previous</button><small>'+(page+1)+' / '+pages+'</small><button type="button" data-act="planNext"'+(page+1===pages?' disabled':'')+'>Next ›</button></div>':'<p class="muted">'+esc(result.error||"Selected balances are already at zero.")+'</p>')+'</details>';
 }
 function debtResolution(){
   if(!debtPlans.length)return '<section class="panel plan-workspace"><div class="plan-heading"><div><h2>Debt resolution</h2><small>Turn recorded balances into a payoff roadmap.</small></div><button type="button" class="primary" data-act="planNew">+ Plan</button></div><p class="muted">Create a scenario with a monthly budget and target order. Payments roll forward when a target reaches zero. Your original projections stay saved.</p></section>';
   const p=debtPlans.find(x=>x.id===selectedPlanId)||debtPlans[0];
   const r=planResults(p);
   return '<section class="panel plan-workspace"><div class="plan-heading"><div><h2>Debt resolution</h2><small>Compare saved scenarios</small></div><button type="button" class="primary" data-act="planNew">+ Plan</button></div>'+
-    '<div class="plan-options">'+debtPlans.map(x=>{const v=planResults(x);return '<button type="button" data-act="planSelect" data-id="'+esc(x.id)+'" aria-pressed="'+(x.id===p.id)+'" class="'+(x.id===p.id?'active':'')+'"><strong>'+esc(x.name)+'</strong><small>'+planMoney(x.budget)+' / mo total</small><span>'+esc(finishLabel(v.live))+'</span></button>';}).join("")+'</div>'+
+    '<div class="plan-options">'+debtPlans.map(x=>{const v=x.id===p.id?r:planResults(x);return '<button type="button" data-act="planSelect" data-id="'+esc(x.id)+'" aria-pressed="'+(x.id===p.id)+'" class="'+(x.id===p.id?'active':'')+'"><strong>'+esc(x.name)+'</strong><small>'+planMoney(x.budget)+' / mo total</small><span>'+esc(finishLabel(v.live))+'</span></button>';}).join("")+'</div>'+
     '<div class="plan-hero"><small>Estimated payoff · selected debts</small><strong>'+esc(finishLabel(r.live))+'</strong><small>Reforecast from '+esc(planMonthLabel(r.liveStart))+' · '+planMoney(p.budget)+' monthly total</small></div>'+
     '<div class="plan-compare">'+debtMetric("Original payoff",finishLabel(r.baseline))+debtMetric("Estimated future interest",r.live.complete?planMoney(r.live.interest):"—")+'</div>'+
     (r.live.error?'<p class="notice">'+esc(r.live.error)+'</p>':'')+
-    '<div class="plan-roadmap"><h3>Target order</h3>'+p.accounts.map((a,i)=>{const live=r.accounts[i],date=r.live.payoff[a.id],original=r.baseline.payoff[a.id];return '<div class="plan-step"><span class="day">'+(i+1)+'</span><div><strong>'+esc(live?.name||a.name)+'</strong><small>Recorded '+planMoney(live?.balance)+' · '+(live?.apr==null?'APR unknown':esc(live.apr)+'% APR')+'</small></div><div class="plan-step-date"><strong>'+esc(live?.balance===0?"At zero":date?planMonthLabel(date):"—")+'</strong><small>Original '+esc(original?planMonthLabel(original):a.balance===0?"at zero":"—")+'</small></div></div>';}).join("")+'</div>'+
-    baselineComparison(p,r)+planSchedule(p,r.live)+
+    '<div class="plan-roadmap"><h3>Target order</h3>'+p.accounts.map((a,i)=>{const live=r.accounts[i],date=r.live.payoff[a.id],original=r.baseline.payoff[a.id];return '<div class="plan-step"><span class="day">'+(i+1)+'</span><div><strong>'+esc(live?.name||a.name)+'</strong><small>Recorded '+planMoney(live?.balance)+' · '+(live?.apr==null?'APR unknown':esc(live.apr)+'% APR')+'</small><small>Next estimated payment '+planMoney(r.live.rows[0]?.payments[i]??(live?.balance===0?0:null))+'</small></div><div class="plan-step-date"><strong>'+esc(live?.balance===0?"At zero":date?planMonthLabel(date):"—")+'</strong><small>Original '+esc(original?planMonthLabel(original):a.balance===0?"at zero":"—")+'</small></div></div>';}).join("")+'</div>'+
+    baselineComparison(p,r)+planSchedule(p,r)+
     '<details class="plan-assumptions"><summary>Forecast assumptions</summary><p>Fixed total monthly budget, recorded monthly payments first, remaining money to the first unpaid target, same-month rollover, monthly interest at APR ÷ 12, no new purchases, fees or rate changes. Enter promotional APR changes in your accounts when they occur. Estimates are not lender payoff quotes. Only selected accounts are included.</p><p>Original snapshot: '+esc(p.created)+' · first payment '+esc(planMonthLabel(p.start))+'. Live estimates begin next month or the chosen start month, whichever is later; current-month payments are not assumed.</p></details>'+
     '<div class="plan-actions"><button type="button" data-act="planCopy" data-id="'+esc(p.id)+'">New scenario from this plan</button><button type="button" class="danger" data-act="planDelete" data-id="'+esc(p.id)+'">Delete plan</button></div></section>';
 }
@@ -618,7 +619,7 @@ function openPlanEditor(copy){
   const start=copy?monthKey(Math.max(first,monthIndex(copy.start))):monthKey(first);
   const starts=Array.from({length:36},(_,i)=>monthKey(first+i));
   modal("New debt plan",
-    '<div id="plan-draft">'+fld("planName","Plan name",copy?copy.name+" copy":"","text",'required maxlength="80" placeholder="e.g. $400 target"')+
+    '<div id="plan-draft">'+fld("planName","Plan name",copy?copy.name.slice(0,75)+" copy":"","text",'required maxlength="80" placeholder="e.g. $400 target"')+
     '<div class="editor-amount">'+fld("planBudget","Total monthly budget ($)",copy?copy.budget/100:base/100,"number",'required min="0.01" max="9999999999.99" step="0.01"')+'</div>'+
     '<small>Includes all selected accounts’ recorded monthly payments. The target receives whatever remains.</small>'+
     '<div class="plan-presets"><button type="button" data-act="planPreset" data-id="400">$400 first target</button><button type="button" data-act="planPreset" data-id="500">$500 first target</button></div>'+
@@ -665,7 +666,7 @@ async function changePlan(body){
   busy=true;setSaveFeedback("saving");
   try{
     const value=await api("plan",body);
-    if(value.selectedPlan){selectedPlanId=value.selectedPlan;planPage=0;planScheduleOpen=false;}
+    if(value.selectedPlan){selectedPlanId=value.selectedPlan;planPage=0;planScheduleOpen=false;planScheduleMode="live";}
     dirty=false;if(dialog.open)dialog.close();install(value);setSaveFeedback("saved");
   }catch(e){setSaveFeedback("failed");notice("Plan not confirmed. "+e.message);alert(e.message);}
   finally{busy=false;}
@@ -1538,7 +1539,8 @@ document.addEventListener("click", (ev) => {
       break;
     case "planNew":openPlanEditor();break;
     case "planCopy":openPlanEditor(debtPlans.find(p=>p.id===id));break;
-    case "planSelect":selectedPlanId=id;planPage=0;planScheduleOpen=false;render();break;
+    case "planSelect":selectedPlanId=id;planPage=0;planScheduleOpen=false;planScheduleMode="live";render();break;
+    case "planScheduleMode":if(id==="live"||id==="baseline"){planScheduleMode=id;planPage=0;planScheduleOpen=true;render();}break;
     case "planPrev":planPage=Math.max(0,planPage-1);planScheduleOpen=true;render();break;
     case "planNext":planPage++;planScheduleOpen=true;render();break;
     case "planPreset":planPreset(Number(id));break;
@@ -1818,7 +1820,7 @@ async function api(path, body) {
 function install(value) {
   revision = value.revision;
   db = convert(value.data);
-  if(Array.isArray(value.plans)){debtPlans=value.plans;if(!debtPlans.some(p=>p.id===selectedPlanId)){selectedPlanId=debtPlans[0]?.id||null;planPage=0;planScheduleOpen=false;}}
+  if(Array.isArray(value.plans)){debtPlans=value.plans;if(!debtPlans.some(p=>p.id===selectedPlanId)){selectedPlanId=debtPlans[0]?.id||null;planPage=0;planScheduleOpen=false;planScheduleMode="live";}}
   if (!db.years[year]) year = Number(Object.keys(db.years).sort().at(-1));
   if (value.system) system = value.system;
   if (value.commit) commit = value.commit;
