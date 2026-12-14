@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.29",
+const VERSION = "0.0.30",
   MONTHS = [
     "January",
     "February",
@@ -1427,7 +1427,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.29//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.30//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
@@ -1791,6 +1791,12 @@ async function openPushSettings(){
       '<label>Autodraft delivery time<select name="hour">'+opts(hours,p.hour)+'</select></label>'+
       check("debt","Monthly debt review")+
       '<label>Review day of month · 9 AM<select name="day">'+opts(days,p.day)+'</select></label>'+
+      '<h3>Additional reminders</h3>'+
+      check("overdue","Past-due bill review")+'<small>Daily · 9 AM · this and last month</small>'+
+      check("upcoming","Upcoming obligations")+'<small>Mondays · 9 AM · next seven days</small>'+
+      check("renewal","Annual renewal reminders")+'<small>Seven days before renewal · 9 AM</small>'+
+      check("reconcile","Monthly reconciliation")+'<small>Three days before month-end · 9 AM</small>'+
+      check("health","Core health alerts")+'<small>Backup and database warnings when Core can send</small>'+
       check("details","Show bill names and amounts")+
       '<small>Central time. Financial details may be visible on the Lock Screen. Reminders never confirm bank transactions.</small>'+
       (enabled?'<p class="muted">Last send: '+esc(d.lastResult||"Not tested")+'</p><button type="button" data-act="pushTest">Send test notification</button><button type="button" class="danger" data-act="pushDisable">Disable on this device</button>':'<small>Saving will ask iOS to allow notifications. You can turn them off anytime.</small>')+
@@ -1811,7 +1817,7 @@ async function openPushSettings(){
 async function submitPush(){
   if(busy||!pushState?.available||!pushRegistration)return;
   const f=new FormData(form);
-  const prefs={auto:f.has("auto"),debt:f.has("debt"),details:f.has("details"),hour:Number(f.get("hour")),day:Number(f.get("day"))};
+  const prefs={auto:f.has("auto"),debt:f.has("debt"),details:f.has("details"),hour:Number(f.get("hour")),day:Number(f.get("day")),overdue:f.has("overdue"),upcoming:f.has("upcoming"),renewal:f.has("renewal"),reconcile:f.has("reconcile"),health:f.has("health")};
   busy=true;
   try{
     // The subscribe call must occur directly in the user's submit gesture.

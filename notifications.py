@@ -1,5 +1,5 @@
 """Opt-in Web Push transport and RESERVE rules. No ledger writes or cached pages."""
-import base64, datetime as dt, hashlib, json, os, re, time
+import base64, calendar, datetime as dt, hashlib, json, os, re, time
 from pathlib import Path
 from urllib.parse import urlsplit
 from contextlib import closing
@@ -7,7 +7,10 @@ from zoneinfo import ZoneInfo
 from core import check, connect, read
 
 CENTRAL = ZoneInfo("America/Chicago")
-DEFAULTS = dict(auto=True, debt=True, details=False, hour=7, day=1)
+LEGACY_DEFAULTS = dict(auto=True, debt=True, details=False, hour=7, day=1)
+EXTRA_DEFAULTS = dict(overdue=False, upcoming=False, renewal=False, reconcile=False, health=False)
+DEFAULTS = {**LEGACY_DEFAULTS, **EXTRA_DEFAULTS}
+CATEGORIES = ('auto','debt','overdue','upcoming','renewal','reconcile','backup','integrity')
 MAX_DEVICES = 8
 TEST_COOLDOWN = 60
 
@@ -19,8 +22,9 @@ def init_notifications(db):
 
 
 def settings(body):
-    check(type(body) is dict and set(body) == set(DEFAULTS), "Invalid reminder settings")
-    check(all(type(body[k]) is bool for k in ("auto","debt","details")), "Invalid reminder switch")
+    check(type(body) is dict and set(LEGACY_DEFAULTS) <= set(body) <= set(DEFAULTS), "Invalid reminder settings")
+    body = {**DEFAULTS, **body}
+    check(all(type(body[k]) is bool for k in ("auto","debt","details",*EXTRA_DEFAULTS)), "Invalid reminder switch")
     check(type(body["hour"]) is int and 5 <= body["hour"] <= 11, "Choose a morning hour")
     check(type(body["day"]) is int and 1 <= body["day"] <= 28, "Choose a review day (1–28)")
     return body
@@ -77,7 +81,7 @@ def transport_config():
 def public_status(db):
     conf = transport_config()
     return dict(available=bool(conf), publicKey=conf["public"] if conf else None,
-                defaults=DEFAULTS, devices=[dict(id=i,prefs=json.loads(p),lastResult=r)
+                defaults=DEFAULTS, devices=[dict(id=i,prefs=settings(json.loads(p)),lastResult=r)
                 for i,p,r in db.execute("select id,prefs,last_result from push_devices")])
 
 
@@ -124,7 +128,121 @@ def due_autodrafts(ledger, date):
     return out
 
 
+def month_bills(ledger, date):
+    m=date.month-1
+    for r in ledger["years"].get(str(date.year),{}).get("rows",[]):
+        if r["kind"]!="bill" or not r["include"] or r["annualMonth"] not in (None,m):
+            continue
+        c=r["months"][m]
+        if c["amount"]==0 or c["status"]=="cleared":
+            continue
+        day=c["date"] or r["day"]
+        due=dt.date(date.year,date.month,day) if day and day<=calendar.monthrange(date.year,date.month)[1] else None
+        if c["amount"] is None and due is None and c["status"]=="unmarked":
+            continue
+        yield r,c,due
+
+
+def scheduled_bills(ledger, first, last):
+    month=first.replace(day=1)
+    while month<=last:
+        for r,c,due in month_bills(ledger,month):
+            if due is not None and first<=due<=last:
+                yield r,c,due
+        month=(month.replace(day=28)+dt.timedelta(days=4)).replace(day=1)
+
+
+def describe_bills(items,prefs,generic):
+    if not prefs["details"]:
+        return generic
+    items=sorted(items,key=lambda x:(x[2] or dt.date.max,x[0]["name"]))
+    lines=[]
+    for r,c,due in items[:5]:
+        amount=c["amount"]
+        if c["status"]=="partial" and amount is not None and c["paid"] is not None:
+            amount=max(0,amount-c["paid"])
+        value="$"+format(amount/100,",.2f") if amount is not None else "amount unknown"
+        lines.append((due.strftime("%b %d")+" · " if due else "")+r["name"][:60]+" · "+value)
+    return generic+" "+"; ".join(lines)+(f"; +{len(items)-5} more" if len(items)>5 else "")
+
+
+def event_key(category, now, prefs):
+    now=now.astimezone(CENTRAL)
+    date=now.date()
+    stamp=date.isoformat()
+    if category=="auto":
+        return "auto:"+stamp if prefs["auto"] and prefs["hour"]<=now.hour<prefs["hour"]+4 else None
+    if category=="debt":
+        return "debt:"+stamp[:7] if prefs["debt"] and date.day==prefs["day"] and 9<=now.hour<13 else None
+    if category in ("backup","integrity"):
+        return category+":"+stamp if prefs["health"] and now.minute%15<2 else None
+    if category not in EXTRA_DEFAULTS or not prefs[category] or not 9<=now.hour<13:
+        return None
+    if category=="upcoming" and date.weekday()!=0:
+        return None
+    if category=="reconcile":
+        if date.day!=calendar.monthrange(date.year,date.month)[1]-3:
+            return None
+        return category+":"+stamp[:7]
+    return category+":"+stamp
+
+
+def health_message(db, category, now, state):
+    if category=="backup":
+        try:
+            status=json.loads((state/"reserve-backup.json").read_text())
+            if str(status.get("result","")).startswith("failed"):
+                body="The latest RESERVE backup attempt failed. Check Core."
+            else:
+                verified=dt.datetime.fromisoformat(status["verified"])
+                if verified.tzinfo is None or verified>now+dt.timedelta(minutes=5):
+                    raise ValueError("invalid timestamp")
+                if now-verified>dt.timedelta(hours=36):
+                    body="No verified RESERVE backup in the last 36 hours. Check Core."
+                elif status.get("result")=="verified":
+                    return None
+                else:
+                    body="RESERVE backup status needs verification. Check Core."
+        except (OSError,ValueError,TypeError,KeyError,AttributeError):
+            body="RESERVE backup status is unavailable. Check Core."
+        return payload("RESERVE backup needs attention",body,"backup-"+now.astimezone(CENTRAL).date().isoformat())
+    try:
+        if db.execute("pragma quick_check").fetchall()==[("ok",)]:
+            return None
+    except Exception:
+        pass
+    return payload("RESERVE database needs attention","A database integrity check did not pass. Check Core before making further edits.","integrity-"+now.astimezone(CENTRAL).date().isoformat())
+
+
+def extra_event(ledger, category, now, prefs):
+    date=now.astimezone(CENTRAL).date()
+    if category=="overdue":
+        first=(date.replace(day=1)-dt.timedelta(days=1)).replace(day=1)
+        items=[x for x in scheduled_bills(ledger,first,date-dt.timedelta(days=1)) if x[1]["status"] in ("unmarked","partial")]
+        title="Past-due bill review"
+        generic=f"{len(items)} scheduled bill(s) have past due dates and need reconciliation."
+    elif category=="upcoming":
+        items=list(scheduled_bills(ledger,date,date+dt.timedelta(days=6)))
+        title="Upcoming obligations"
+        generic=f"{len(items)} tracked bill(s) are scheduled in the next seven days."
+    elif category=="renewal":
+        target=date+dt.timedelta(days=7)
+        items=[x for x in scheduled_bills(ledger,target,target) if x[0]["annualMonth"] is not None]
+        title="Annual renewal reminder"
+        generic=f"{len(items)} tracked annual renewal(s) are scheduled in seven days."
+    elif category=="reconcile":
+        items=list(month_bills(ledger,date))
+        title="Monthly reconciliation"
+        generic=f"{len(items)} tracked bill(s) remain uncleared this month. Review before month-end."
+    else:
+        return None
+    if not items:
+        return None
+    return payload(title,describe_bills(items,prefs,generic),category+"-"+date.isoformat())
+
+
 def due_events(ledger, now, prefs):
+    prefs=settings(prefs)
     # Local wall-clock rules; four-hour catch-up window avoids stale late reminders.
     now=now.astimezone(CENTRAL)
     date=now.date()
@@ -163,7 +281,7 @@ def remember_test(db, ident, endpoint, tested):
             db.execute("insert into push_test_cooldown values(?,?) on conflict(digest) do update set tested=max(tested,excluded.tested)",(digest,tested))
 
 
-def deliver(db, ident, sub, event, message, conf, sender=None, ttl=3600, now=None):
+def deliver(db, ident, sub, event, message, conf, sender=None, ttl=3600, now=None, state=None):
     # The claim is the linearization point: a committed preference edit before
     # this transaction wins. Already claimed/in-flight pushes cannot be recalled.
     # Never hold the write lock during provider I/O.
@@ -174,10 +292,24 @@ def deliver(db, ident, sub, event, message, conf, sender=None, ttl=3600, now=Non
         if not current or json.loads(current[0]) != sub:
             return "disabled"
         raw=current[0]
-        if event.startswith(("auto:","debt:")):
-            _,ledger=read(db)
-            eligible=dict(due_events(ledger,dt.datetime.fromtimestamp(now,dt.timezone.utc),settings(json.loads(current[1]))))
-            message=eligible.get(event)
+        category=event.split(":",1)[0]
+        if category in CATEGORIES:
+            at=dt.datetime.fromtimestamp(now,dt.timezone.utc)
+            prefs=settings(json.loads(current[1]))
+            if event_key(category,at,prefs)!=event:
+                return "disabled"
+            if db.execute("select 1 from push_delivery where device=? and event=?",(ident,event)).fetchone():
+                return "duplicate"
+            if category in ("backup","integrity"):
+                if state is None:
+                    return "disabled"
+                message=health_message(db,category,at,state)
+            else:
+                _,ledger=read(db)
+                if category in ("auto","debt"):
+                    message=dict(due_events(ledger,at,prefs)).get(event)
+                else:
+                    message=extra_event(ledger,category,at,prefs)
             if message is None:
                 return "disabled"
         elif not event.startswith("test:") or message is None:
@@ -201,7 +333,7 @@ def deliver(db, ident, sub, event, message, conf, sender=None, ttl=3600, now=Non
     return result
 
 
-def tick(db, now, conf, sender=None, clock=None):
+def tick(db, now, conf, sender=None, clock=None, state=None):
     if not conf:
         return
     # Snapshot registrations only. No preference or payload snapshot survives
@@ -209,11 +341,11 @@ def tick(db, now, conf, sender=None, clock=None):
     rows=db.execute("select id,subscription from push_devices order by id").fetchall()
     for ident,raw in rows:
         sub=json.loads(raw)
-        for category in ("auto","debt"):
+        for category in CATEGORIES:
             at=clock() if clock else now
             stamp=at.astimezone(CENTRAL).date().isoformat()
-            event=category+":"+(stamp if category=="auto" else stamp[:7])
-            deliver(db,ident,sub,event,None,conf,sender,now=int(at.timestamp()))
+            event=category+":"+(stamp[:7] if category in ("debt","reconcile") else stamp)
+            deliver(db,ident,sub,event,None,conf,sender,now=int(at.timestamp()),state=state)
     cutoff=int((clock() if clock else now).timestamp())
     with db:
         db.execute("begin immediate")
@@ -286,7 +418,7 @@ def run_scheduler(database, maintenance, stop):
             conf=transport_config()
             if conf and not maintenance.exists():
                 with closing(connect(database)) as db:
-                    tick(db,dt.datetime.now(dt.timezone.utc),conf,clock=lambda:dt.datetime.now(dt.timezone.utc))
+                    tick(db,dt.datetime.now(dt.timezone.utc),conf,clock=lambda:dt.datetime.now(dt.timezone.utc),state=maintenance.parent)
         except Exception as e:
             # Never log subscriptions, payloads, amounts, or private keys.
             print("Notification scheduler: "+type(e).__name__,flush=True)
