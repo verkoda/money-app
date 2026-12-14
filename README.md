@@ -55,3 +55,5 @@ At 02:25 Pi local time, SQLite online snapshots and selected configuration are e
 
 
 Save feedback uses a fixed-size header indicator (saving, saved for two seconds, failed, ready). On narrow screens only the icon is visible, with an accessible status label. Connection, update and failure messages float above navigation without moving ledger content.
+
+The monthly amount editor shows Amount already paid only for Partially paid entries. Saving other statuses preserves any stored paid amount; select Partially paid to edit or clear it.

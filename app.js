@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.14",
+const VERSION = "0.0.15",
   MONTHS = [
     "January",
     "February",
@@ -804,13 +804,13 @@ function cellEdit(id, m) {
       'step="0.01" min="0"',
     ) +
       '<p class="muted">Current status: '+esc(STATES[c.status])+'. Tap the status in the ledger to cycle; hold for all options.</p>' +
-      fld(
+      (c.status === "partial" ? fld(
         "paid",
         "Amount already paid (optional)",
         c.paid ?? "",
         "number",
         'step="0.01" min="0"',
-      ) +
+      ) : "") +
       fld(
         "date",
         r.kind === "income" ? "Pay day override for this month (optional)" : "Due date (day of month)",
@@ -831,7 +831,7 @@ function cellEdit(id, m) {
         r.day=null;
       }
       c.amount = num(f.get("amount"));
-      c.paid = num(f.get("paid"));
+      if (c.status === "partial" && f.has("paid")) c.paid = num(f.get("paid"));
       c.date = day;
       c.note = f.get("note");
     },
@@ -1105,7 +1105,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.14//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.15//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
