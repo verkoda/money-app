@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.23",
+const VERSION = "0.0.24",
   MONTHS = [
     "January",
     "February",
@@ -499,63 +499,43 @@ function calendar() {
     "</div>"
   );
 }
-function debt() {
-  return (
-    '<h1>Debt tracker</h1><div class="eyebrow">Balances and payment records</div><div class="toolbar"><button class="primary" data-act="adddebt">+ Account</button></div><div class="metrics">' +
-    [
-      ["Total balance", sum(db.debts.map((d) => d.balance))],
-      ["Monthly payment", sum(db.debts.map((d) => d.payment))],
-    ]
-      .map(
-        (x) =>
-          '<div class="metric"><small>' +
-          x[0] +
-          "</small><strong>" +
-          money(x[1]) +
-          "</strong></div>",
-      )
-      .join("") +
-    '</div><div class="panel">' +
-    (db.debts.length
-      ? db.debts
-          .map(
-            (d) =>
-              '<div class="toolbar"><div><h2>' +
-              esc(d.name) +
-              "</h2><small>" +
-              money(d.balance) +
-              " balance · " +
-              money(d.payment) +
-              " monthly · " +
-              (d.apr ?? "—") +
-              "% APR" +
-              " · " +
-              money(d.limit) +
-              " limit · " +
-              money(
-                d.limit == null || d.balance == null
-                  ? null
-                  : d.limit - d.balance,
-              ) +
-              " available" +
-              (d.limit > 0 && d.balance != null
-                ? " · " +
-                  ((100 * d.balance) / d.limit).toFixed(1) +
-                  "% utilization"
-                : "") +
-              "</small><details><summary>Balance history</summary>" +
-              d.history
-                .map(([date, v]) => date + " · " + money(v))
-                .join("<br>") +
-              '</details></div><button data-act="debtedit" data-id="' +
-              d.id +
-              '">Edit</button></div>',
-          )
-          .join("")
-      : '<p class="muted">Add balances manually. Debt payments in the ledger remain separate from balances.</p>') +
-    "</div>"
-  );
+// Presentation-only helpers: no payoff forecasts or account-type assumptions.
+function debtFigures(d){
+  const known=Number.isFinite(d.balance)&&Number.isFinite(d.limit)&&d.limit>0;
+  const ratio=known?100*d.balance/d.limit:null;
+  return {ratio,available:Number.isFinite(d.balance)&&Number.isFinite(d.limit)?d.limit-d.balance:null};
 }
+function debtMetric(label,value){
+  return '<div class="debt-stat"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div>';
+}
+function debtCard(d){
+  const f=debtFigures(d);
+  const state=d.balance===0?"cleared":f.ratio!==null&&f.ratio>=90?"partial":"";
+  const history=[...d.history].sort((a,b)=>b[0].localeCompare(a[0]));
+  return '<article class="panel debt-card"><div class="debt-card-heading"><h2>'+esc(d.name)+'</h2><button type="button" data-act="debtedit" data-id="'+esc(d.id)+'" aria-label="'+esc("Edit "+d.name)+'">Edit</button></div>'+
+    '<div class="debt-balance"><small>Outstanding balance</small><strong>'+money(d.balance)+'</strong></div>'+
+    (f.ratio===null?'':'<div class="debt-utilization '+state+'"><div class="debt-utilization-label"><span>'+f.ratio.toFixed(1)+'% of limit</span><span>'+money(d.limit)+' limit</span></div><progress class="debt-utilization-track" max="100" value="'+Math.max(0,Math.min(100,f.ratio))+'" aria-label="'+esc(d.name+" balance as percentage of limit")+'">'+f.ratio.toFixed(1)+'%</progress></div>')+
+    '<div class="debt-stats">'+debtMetric("Monthly payment",money(d.payment))+debtMetric("APR",d.apr===null||d.apr===undefined?"—":d.apr+"%")+debtMetric("Limit remaining",money(f.available))+'</div>'+
+    '<details class="debt-history" data-debt-history="'+esc(d.id)+'"'+(openDebtHistories.has(d.id)?' open':'')+'><summary>Balance history <small>'+history.length+' '+(history.length===1?"entry":"entries")+'</small></summary>'+
+    (history.length?'<div class="debt-history-list">'+history.map(([date,v])=>'<div><time datetime="'+esc(date)+'">'+esc(date)+'</time><strong>'+money(v)+'</strong></div>').join("")+'</div>':'<p class="muted">No recorded balance history.</p>')+'</details></article>';
+}
+const openDebtHistories=new Set();
+function debt(){
+  const ds=db.debts,knownBalances=ds.filter(d=>Number.isFinite(d.balance)),knownPayments=ds.filter(d=>Number.isFinite(d.payment));
+  const cleared=ds.filter(d=>d.balance===0).length;
+  return '<div class="debt-heading"><div><h1>Debt tracker</h1><div class="eyebrow">Balances and payment records</div></div><button class="primary" type="button" data-act="adddebt">+ Account</button></div>'+
+    '<section class="panel debt-overview"><div class="debt-overview-main"><small>Recorded outstanding balance</small><strong>'+money(knownBalances.length?sum(knownBalances.map(d=>d.balance)):null)+'</strong></div>'+
+    '<div class="debt-overview-stats">'+debtMetric("Monthly payments",money(knownPayments.length?sum(knownPayments.map(d=>d.payment)):null))+debtMetric("Accounts at zero",cleared+" / "+ds.length)+'</div>'+
+    ((knownBalances.length!==ds.length||knownPayments.length!==ds.length)?'<small>Totals exclude unknown amounts.</small>':'')+'</section>'+
+    '<div class="debt-section-heading"><h2>Accounts</h2><small>'+ds.length+' tracked</small></div>'+
+    (ds.length?'<div class="debt-card-list">'+ds.map(debtCard).join("")+'</div>':'<div class="panel"><p class="muted">Add balances manually to begin tracking your debt.</p></div>')+
+    '<p class="muted debt-disclaimer">Recorded balances are separate from bill ledger payments. Limit remaining is calculated from the entered balance and limit; it is not a lender-reported available credit figure.</p>';
+}
+document.addEventListener("toggle",event=>{
+  const el=event.target;
+  if(!el.matches?.("details[data-debt-history]")||!el.isConnected)return;
+  if(el.open)openDebtHistories.add(el.dataset.debtHistory);else openDebtHistories.delete(el.dataset.debtHistory);
+},true);
 function trends() {
   return (
     '<h1>Historical averages</h1><div class="notice">Averages include months with recorded numeric values in the relevant category; forecasts are excluded. Open entries may still be unpaid.</div><div class="panel scroll history-scroll"><table class="matrix history-matrix"><thead><tr><th class="sticky">Year</th><th>Avg income</th><th>Avg bills</th><th>Avg after bills</th></tr></thead><tbody>' +
@@ -740,18 +720,24 @@ const dialog = $("#editor"),
 
 /* The native keyboard shrinks the visual viewport, not necessarily the layout
    viewport. Fit the editor to the visible rectangle without changing page scroll. */
-function editorViewportRect(view, width, height){
-  const w=Math.max(1,view?.width || width);
-  const h=Math.max(1,view?.height || height);
+function editorViewportRect(view, width, height, safe={}){
+  const w=Math.max(1,view?.width || width),h=Math.max(1,view?.height || height);
   const gap=Math.min(10,w/10,h/10);
-  return {x:(view?.offsetLeft || 0)+w/2,y:(view?.offsetTop || 0)+h/2,
-    width:Math.max(1,Math.min(480,w-gap*2)),height:Math.max(1,h-gap*2)};
+  const l=Math.min(w/4,Math.max(gap,(safe.left||0)+gap)),r=Math.min(w/4,Math.max(gap,(safe.right||0)+gap));
+  const t=Math.min(h/3,Math.max(gap,(safe.top||0)+gap));
+  const b=Math.min(h/4,Math.max(gap,(safe.bottom||0)+gap));
+  return {x:(view?.offsetLeft||0)+(l+w-r)/2,y:(view?.offsetTop||0)+(t+h-b)/2,
+    width:Math.max(1,Math.min(480,w-l-r)),height:Math.max(1,h-t-b)};
 }
 let editorFrame=0,editorViewportBound=false;
 function fitEditor(){
   editorFrame=0;
   if(!dialog.open)return;
-  const r=editorViewportRect(window.visualViewport,window.innerWidth,window.innerHeight);
+  const view=window.visualViewport,style=getComputedStyle(document.documentElement);
+  const safe=Object.fromEntries(["top","bottom","left","right"].map(k=>[k,parseFloat(style.getPropertyValue("--editor-safe-"+k))||0]));
+  // Home-indicator inset belongs to the full screen, not the keyboard edge.
+  if(view&&window.innerHeight-view.height>120&&Math.abs(view.scale-1)<.05)safe.bottom=0;
+  const r=editorViewportRect(view,window.innerWidth,window.innerHeight,safe);
   for(const [key,value] of Object.entries(r))dialog.style.setProperty("--editor-"+key,value+"px");
   dialog.classList.add("viewport-fit");
   dialog.classList.toggle("short-editor-viewport",r.height<230);
@@ -770,6 +756,8 @@ function openEditor(){
   // Reset per-dialog layout, including custom non-form dialogs.
   dialog.classList.toggle("structured-editor",!!form.querySelector(".editor-actions"));
   dialog.showModal();
+  const heading=form.querySelector("h2[autofocus]");
+  if(heading)heading.focus({preventScroll:true});
   fitEditor();
   if(!editorViewportBound){
     window.visualViewport?.addEventListener("resize",queueEditorFit);
@@ -797,10 +785,10 @@ function releaseEditorFit(){
 dialog.addEventListener("close",releaseEditorFit);
 
 let onSubmit = null;
-function modal(title, body, fn, meta="") {
+function modal(title, body, fn, meta="", focusHeading=false) {
   onSubmit = fn;
   form.innerHTML =
-    '<div class="editor-heading"><h2>' + title + '</h2>' +
+    '<div class="editor-heading"><h2 tabindex="-1"'+(focusHeading?' autofocus':'')+'>' + title + '</h2>' +
     (meta ? '<div class="editor-meta">'+esc(meta)+'</div>' : '') +
     '</div><div class="editor-fields">' + body +
     '</div><div class="toolbar editor-actions"><button type="button" data-act="close">Cancel</button><button class="primary" type="submit">Save</button></div>';
@@ -1008,15 +996,15 @@ function rowEdit(kind, id) {
   }
   let k = r?.kind || kind;
   modal(
-    r ? "Edit line item" : k === "income" ? "Add income" : "Add bill",
+    r ? "Line item settings" : k === "income" ? "Add income" : "Add bill",
     fld("name", "Name", r?.name || "", "text", 'required maxlength="90"') +
       (k==="income"?fld(
         "day",
-        "Recurring pay day (blank = not scheduled)",
+        "Recurring pay day",
         r?.day ?? "",
         "number",
         'min="1" max="31"',
-      ):'<small>Bill due dates are edited with the monthly amount.</small>') +
+      ):'<small>Due days are set in monthly entries.</small>') +
       '<label>Schedule<select name="annual">' +
       opts(
         {
@@ -1041,7 +1029,7 @@ function rowEdit(kind, id) {
           (!r || r.include ? "checked" : "") +
           '> Include in Gross Bills</label><label class="check"><input type="checkbox" name="debt" ' +
           (r?.debt ? "checked" : "") +
-          "> Count in Total Debt payments</label>"
+          "> Count in debt payments</label>"
         : "") +
       (!r
         ? fld(
@@ -1086,6 +1074,8 @@ function rowEdit(kind, id) {
         records().push(target);
       }
     },
+    "",
+    !!r,
   );
 }
 function debtEdit(id) {
@@ -1137,6 +1127,8 @@ function debtEdit(id) {
       });
       if (!d) db.debts.push(target);
     },
+    "",
+    !!d,
   );
 }
 function newYear() {
@@ -1192,7 +1184,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.23//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.24//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
