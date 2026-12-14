@@ -2272,7 +2272,10 @@ async function loadInitialState(manual=false){
 function prepareShell(){
   if(!isSecureContext||!("serviceWorker" in navigator))return;
   navigator.serviceWorker.register("/sw.js",{scope:"/",updateViaCache:"none"})
-    .then(registration=>registration.active?.postMessage({type:"prime-shell"}))
+    .then(registration=>{
+      registration.active?.postMessage({type:"prime-shell"});
+      return registration.update();
+    })
     .catch(()=>{}); // Caching is optional; the ledger remains network-only.
 }
 $("#startup-retry")?.addEventListener("click",()=>loadInitialState(true));
