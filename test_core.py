@@ -395,7 +395,9 @@ class Core(unittest.TestCase):
         def fake(sub, message, conf, ttl):
             calls.append(message)
             return "accepted"
-        self.d["years"]["2027"]={"rows":rows}
+        # The pure eligibility fixture intentionally includes a malformed annual
+        # month; persist only schema-valid rows for the claim test.
+        self.d["years"]["2027"]={"rows":[r for r in rows if r["annualMonth"] in (None,0)]}
         write(self.db,self.rev,self.d)
         before=read(self.db)
         self.assertEqual(deliver(self.db,ident,sub,*events[0],{},fake,now=int(now.timestamp())),"accepted")
