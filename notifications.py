@@ -11,7 +11,7 @@ LEGACY_DEFAULTS = dict(auto=True, debt=True, details=False, hour=7, day=1)
 EXTRA_DEFAULTS = dict(overdue=False, upcoming=False, renewal=False, reconcile=False, health=False)
 DEFAULTS = {**LEGACY_DEFAULTS, **EXTRA_DEFAULTS}
 CATEGORIES = ('auto','debt','overdue','upcoming','renewal','reconcile','backup','integrity')
-ACTIVE_CATEGORIES = CATEGORIES  # Rollback build limits this to the original two rules.
+ACTIVE_CATEGORIES = ('auto','debt')  # Recovery build: expansion settings are retained but inactive.
 MAX_DEVICES = 8
 TEST_COOLDOWN = 60
 
