@@ -1450,3 +1450,39 @@ dt {
 }
 
 @media screen{.debt-over-limit{--status:var(--red)}}
+
+/* v0.0.25 — Debt resolution. Existing materials, editors and navigation are frozen. */
+@media screen{
+ .plan-workspace{display:grid;gap:12px;margin-top:14px;padding:15px}
+ .plan-heading{display:flex;justify-content:space-between;align-items:center;gap:10px}
+ .plan-heading h2{margin:0}.plan-heading button{flex:none;min-height:44px}
+ .plan-workspace p{margin:0}
+ .plan-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr));gap:7px}
+ .plan-options button{display:grid;gap:4px;text-align:left;min-width:0;min-height:64px;padding:9px;overflow-wrap:anywhere}
+ .plan-options button small{font-size:11px}.plan-options button span{font-size:12px}
+ .plan-hero{display:grid;gap:5px;padding:10px 0}
+ .plan-hero strong{font-family:var(--heading);font-size:clamp(26px,5vw,36px);line-height:1.12;letter-spacing:-.035em}
+ .plan-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;border-top:1px solid var(--line);padding-top:10px}
+ .plan-roadmap{display:grid;gap:0}.plan-roadmap h3{margin:4px 0 3px}
+ .plan-step{display:grid;grid-template-columns:30px minmax(0,1fr) minmax(78px,auto);align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:9px 0}
+ .plan-step .day{display:grid;place-items:center;width:28px;height:28px;border:1px solid var(--line);border-radius:50%;font-size:12px}
+ .plan-step>div{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
+ .plan-step strong{font-size:13px}.plan-step small{font-size:11px}.plan-step-date{text-align:right}
+ .plan-schedule,.plan-assumptions{margin:0;border-top:1px solid var(--line);padding-top:7px}
+ .plan-schedule summary,.plan-assumptions summary{min-height:36px;display:flex;align-items:center;gap:7px;color:var(--ink);cursor:pointer}
+ .plan-schedule summary small{margin-left:auto}
+ .plan-assumptions p{font-size:12px;line-height:1.5;margin:6px 0}
+ .plan-table{max-width:100%;overflow:auto;border:1px solid var(--line);border-radius:9px}
+ .plan-table .matrix th,.plan-table .matrix td{font-size:12px;padding:8px}
+ .plan-table .matrix .sticky{min-width:100px}
+ .plan-pager,.plan-actions,.plan-presets{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+ .plan-pager button,.plan-actions button,.plan-presets button{min-height:44px}
+ #plan-draft{display:grid;gap:10px;min-width:0}
+ #plan-draft h3{margin:0}
+ .plan-ranks{display:grid;gap:4px}
+ .plan-ranks label{display:grid;grid-template-columns:minmax(0,1fr) 100px;align-items:center;gap:10px;border-bottom:1px solid var(--line);padding:6px 0}
+ .plan-ranks label span{display:grid;gap:3px;overflow-wrap:anywhere;color:var(--ink)}
+ .plan-ranks label small{font-size:11px}
+ .plan-ranks select{min-width:0}
+ @media(max-width:650px){.plan-workspace{padding:13px}.plan-step{gap:6px}.plan-step-date strong{font-size:12px}}
+}
