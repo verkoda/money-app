@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.13",
+const VERSION = "0.0.14",
   MONTHS = [
     "January",
     "February",
@@ -1105,7 +1105,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.13//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.14//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
@@ -1460,7 +1460,7 @@ async function cycleStatus(id,m,requested=null) {
   renderStatusUpdate(id,m);
   if(statusWriting)return;
   statusWriting=true;busy=true;
-  notice("Saving status…");
+  setSaveFeedback("saving");
   try{
     while(true){
       const sent=statusGeneration;
@@ -1473,6 +1473,7 @@ async function cycleStatus(id,m,requested=null) {
         const focusId=active?.dataset?.act==="cycleStatus"?active.dataset.id:null;
         const focusMonth=active?.dataset?.m;
         install(value);
+        setSaveFeedback("saved");
         const next=document.querySelector(".matrix")?.parentElement;
         if(next){next.scrollLeft=x;next.scrollTop=y;}
         if(focusId)Array.from(document.querySelectorAll('[data-act="cycleStatus"]')).find(el=>el.dataset.id===focusId&&el.dataset.m===focusMonth)?.focus({preventScroll:true});
@@ -1482,6 +1483,7 @@ async function cycleStatus(id,m,requested=null) {
     }
   }catch(e){
     failed=true;
+    setSaveFeedback("failed");
     notice("Status changes not confirmed. "+e.message+" Export JSON in Settings before reloading if needed.");
     renderStatusUpdate(id,m);
   }finally{
@@ -1518,7 +1520,19 @@ async function prepareCalendarPDF() {
     };
   }catch(e){if(stillOpen())panel.innerHTML='<p role="status">'+esc(e.message)+'</p>';}
 }
+let saveFeedbackTimer=0;
+function setSaveFeedback(state){
+  if(saveFeedbackTimer)clearTimeout(saveFeedbackTimer);
+  saveFeedbackTimer=0;
+  const indicator=$("#save-indicator");
+  const labels={idle:"Ready",saving:"Saving…",saved:"Saved",failed:"Not saved"};
+  indicator.dataset.state=state;
+  indicator.title=labels[state];
+  $("#save-label").textContent=labels[state];
+  if(state==="saved")saveFeedbackTimer=setTimeout(()=>setSaveFeedback("idle"),2000);
+}
 function notice(message) {
+  // All general notices float above navigation; none change document flow.
   $("#alert").textContent = message;
   if (updated && !busy && !failed && !dialog.open) {
     const b = document.createElement("button");
@@ -1555,14 +1569,16 @@ function install(value) {
 async function save() {
   if (busy) return;
   busy = true;
-  notice("Saving…");
+  setSaveFeedback("saving");
   try {
     const value = await api("save", { data: convert(db, true) });
     dirty = false;
     dialog.close();
     install(value);
+    setSaveFeedback("saved");
   } catch (e) {
     failed = true;
+    setSaveFeedback("failed");
     notice("Unsaved changes. " + e.message);
     alert(
       e.message +
@@ -1669,12 +1685,16 @@ $("#import").onchange = async (e) => {
           if (busy) return;
           busy = true;
           button.disabled = true;
+          setSaveFeedback("saving");
           try {
             const value = await api("import", { ...body, token });
             dialog.close();
             install(value);
+            setSaveFeedback("saved");
             notice("Imported " + r.count + " entries · revision " + revision);
           } catch (err) {
+            setSaveFeedback("failed");
+            notice("Import not confirmed. "+err.message);
             alert(err.message);
           } finally {
             busy = false;

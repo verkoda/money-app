@@ -7,7 +7,7 @@
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
     <meta name="theme-color" content="#29211E" />
-    <title>RESERVE · 0.0.13</title>
+    <title>RESERVE · 0.0.14</title>
     <link rel="stylesheet" href="/style.css" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/assets/icon-180.png" />
@@ -28,12 +28,15 @@
           <div class="eyebrow">Household finance system</div>
         </div>
       </div>
-      <div class="group">
+      <div class="group header-controls">
+        <span id="save-indicator" data-state="idle" role="status" aria-live="polite" aria-atomic="true" title="Ready">
+          <span class="save-icon" aria-hidden="true"></span><span id="save-label">Ready</span>
+        </span>
         <button id="theme" title="Toggle appearance">◐</button
-        ><small>v0.0.13</small>
+        ><small>v0.0.14</small>
       </div>
     </header>
-    <aside id="alert" role="status"></aside>
+    <aside id="alert" class="no-print" role="status"></aside>
     <main id="app">Connecting to RESERVE…</main>
     <nav id="nav" aria-label="Main navigation"></nav>
     <dialog id="editor"><form id="form"></form></dialog>

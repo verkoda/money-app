@@ -834,3 +834,34 @@ dt {
   .status-swatch{width:9px;height:9px;border-radius:50%;background:var(--status);flex-shrink:0}
   .status-current{font-size:11px;margin-left:auto;color:var(--status)}
 }
+
+/* v0.0.14 — save feedback without layout shifts */
+@media screen {
+  .header-controls{flex-shrink:0;flex-wrap:nowrap;gap:6px}
+  header .brand{min-width:0}
+  header .brand>div{min-width:0}
+  header .brand .eyebrow{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #save-indicator{display:flex;align-items:center;justify-content:center;gap:5px;flex:none;width:86px;height:44px;white-space:nowrap;font-size:11px;color:var(--muted)}
+  #save-indicator[data-state="saving"]{color:var(--jade)}
+  #save-indicator[data-state="saved"]{color:#85db9a}
+  #save-indicator[data-state="failed"]{color:#f9908f}
+  .light #save-indicator[data-state="saved"]{color:#34754e}
+  .light #save-indicator[data-state="failed"]{color:#a92f31}
+  .save-icon{display:inline-grid;place-items:center;flex:none;width:16px;height:16px;font-size:15px;line-height:1}
+  .save-icon::before{content:"✓"}
+  [data-state="saving"] .save-icon::before{content:"";width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:save-spin .8s linear infinite}
+  [data-state="saved"] .save-icon::before{content:"✓"}
+  [data-state="failed"] .save-icon::before{content:"!";width:15px;height:15px;border:1px solid currentColor;border-radius:50%;font-weight:700;text-align:center;font-size:11px;line-height:13px}
+  @keyframes save-spin{to{transform:rotate(360deg)}}
+  @media(prefers-reduced-motion:reduce){[data-state="saving"] .save-icon::before{animation:none}}
+  @media(max-width:650px){
+    #save-indicator{width:28px}
+    #save-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+    header .brand{gap:7px}
+    .header-controls{gap:4px}
+  }
+  /* Fixed overlay for connection problems, errors and software updates. */
+  #alert:not(:empty){position:fixed;top:auto;bottom:calc(64px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(520px,calc(100% - 24px));max-height:35dvh;overflow:auto;padding:12px 16px;z-index:11;border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);background:var(--raised);color:var(--ink);overflow-wrap:anywhere}
+  #alert:empty{display:none}
+  #alert button{margin-left:8px}
+}
