@@ -539,7 +539,7 @@ class Core(unittest.TestCase):
         self.assertEqual(json.loads(self.db.execute("select subscription from push_devices where id=?",(ident,)).fetchone()[0]),replacement)
 
     def test_notification_expansion_rules(self):
-        from notifications import CENTRAL, DEFAULTS, LEGACY_DEFAULTS, EXTRA_DEFAULTS, settings, event_key, extra_event, tick
+        from notifications import CENTRAL, DEFAULTS, LEGACY_DEFAULTS, EXTRA_DEFAULTS, ACTIVE_CATEGORIES, settings, event_key, extra_event, tick
         # Existing subscriptions do not silently opt in to new reminders.
         self.assertEqual(settings(LEGACY_DEFAULTS),DEFAULTS)
         self.assertTrue(all(not settings(LEGACY_DEFAULTS)[k] for k in EXTRA_DEFAULTS))
@@ -579,13 +579,14 @@ class Core(unittest.TestCase):
             sent.append(message)
             return "accepted"
         tick(self.db,now,{"fictional":True},fake)
-        self.assertEqual([x["tag"].split("-")[0] for x in sent],["overdue","upcoming","renewal","reconcile"])
+        expected=[k for k in ("overdue","upcoming","renewal","reconcile") if k in ACTIVE_CATEGORIES]
+        self.assertEqual([x["tag"].split("-")[0] for x in sent],expected)
         tick(self.db,now,{"fictional":True},fake)
-        self.assertEqual(len(sent),4)
+        self.assertEqual(len(sent),len(expected))
         self.assertEqual(read(self.db),before)
 
     def test_notification_health_alerts(self):
-        from notifications import CENTRAL, DEFAULTS, health_message, tick
+        from notifications import CENTRAL, DEFAULTS, ACTIVE_CATEGORIES, health_message, tick
         now=dt.datetime(2026,12,28,9,tzinfo=CENTRAL)
         state=Path(self.tmp.name)
         file=state/"reserve-backup.json"
@@ -608,9 +609,136 @@ class Core(unittest.TestCase):
             return "accepted"
         tick(self.db,now,{"fictional":True},fake,state=state)
         tick(self.db,now+dt.timedelta(minutes=15),{"fictional":True},fake,state=state)
-        self.assertEqual(len(calls),1)
-        self.assertIn("failed",calls[0]["body"])
-        self.assertNotIn("FictionalPrivateException",calls[0]["body"])
+        self.assertEqual(len(calls),1 if "backup" in ACTIVE_CATEGORIES else 0)
+        if calls:
+            self.assertIn("failed",calls[0]["body"])
+            self.assertNotIn("FictionalPrivateException",calls[0]["body"])
+        self.assertEqual(read(self.db),before)
+
+    def test_notification_mixed_version_preference_writes(self):
+        from notifications import DEFAULTS, LEGACY_DEFAULTS, EXTRA_DEFAULTS, change
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.hazmat.primitives import serialization
+        public=ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)
+        enc=lambda b:base64.urlsafe_b64encode(b).decode().rstrip("=")
+        sub={"endpoint":"https://web.push.apple.com/example","keys":{"p256dh":enc(public),"auth":enc(b"x"*16)}}
+        replacement={**sub,"keys":{**sub["keys"],"auth":enc(b"y"*16)}}
+        unrelated={**sub,"endpoint":"https://web.push.apple.com/unrelated"}
+        a,b,c=("a"*36,"b"*36,"c"*36)
+        all_on={**DEFAULTS,**dict.fromkeys(EXTRA_DEFAULTS,True),"details":True}
+        before=read(self.db)
+        def act(action,ident,prefs,subscription=None):
+            body=dict(action=action,id=ident,prefs=prefs)
+            if subscription is not None:
+                body["subscription"]=subscription
+            with patch("notifications.transport_config",return_value={"public":"fictional"}):
+                return change(self.db,body)
+        def stored(ident):
+            return json.loads(self.db.execute("select prefs from push_devices where id=?",(ident,)).fetchone()[0])
+        act("enable",a,all_on,sub)
+        for action in ("enable","prefs"):
+            with self.subTest(action=action):
+                args=(sub,) if action=="enable" else ()
+                act(action,a,all_on,*args)
+                act(action,a,{**LEGACY_DEFAULTS,"day":9},*args)
+                self.assertEqual(stored(a),{**all_on,**LEGACY_DEFAULTS,"day":9,**dict.fromkeys(EXTRA_DEFAULTS,True)})
+                for flag in EXTRA_DEFAULTS:
+                    act(action,a,{**LEGACY_DEFAULTS,flag:False},*args)
+                    self.assertFalse(stored(a)[flag])
+                self.assertTrue(all(not stored(a)[k] for k in EXTRA_DEFAULTS))
+        act("enable",a,all_on,sub)
+        act("enable",b,LEGACY_DEFAULTS,unrelated)
+        self.assertEqual(stored(b),DEFAULTS)
+        # Same UUID, changed encryption identity is a fresh registration.
+        act("enable",a,LEGACY_DEFAULTS,replacement)
+        self.assertEqual(stored(a),DEFAULTS)
+        act("enable",a,all_on,replacement)
+        # New UUID, even on same endpoint, cannot inherit undisclosed opt-ins.
+        act("enable",c,LEGACY_DEFAULTS,replacement)
+        self.assertEqual(stored(c),DEFAULTS)
+        self.assertIsNone(self.db.execute("select id from push_devices where id=?",(a,)).fetchone())
+        self.assertEqual(read(self.db),before)
+
+    def test_notification_inflight_receipt_identity_transfer(self):
+        from notifications import DEFAULTS, change, deliver
+        from contextlib import closing
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.hazmat.primitives import serialization
+        public=ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)
+        enc=lambda b:base64.urlsafe_b64encode(b).decode().rstrip("=")
+        sub={"endpoint":"https://web.push.apple.com/example","keys":{"p256dh":enc(public),"auth":enc(b"x"*16)}}
+        replacement={**sub,"keys":{**sub["keys"],"auth":enc(b"y"*16)}}
+        a,b=("a"*36,"b"*36)
+        before=read(self.db)
+        for result in ("accepted","failed","expired"):
+            for new_sub in (sub,replacement):
+                with self.subTest(result=result,replaced=new_sub!=sub):
+                    self.db.execute("delete from push_devices")
+                    self.db.execute("delete from push_delivery")
+                    self.db.execute("insert into push_devices(id,endpoint,subscription,prefs) values(?,?,?,?)",(a,sub["endpoint"],json.dumps(sub),json.dumps(DEFAULTS)))
+                    def fake(sub,message,conf,ttl):
+                        self.assertFalse(self.db.in_transaction)
+                        with closing(connect(self.path)) as other,patch("notifications.transport_config",return_value={"public":"fictional"}):
+                            change(other,dict(action="enable",id=b,subscription=new_sub,prefs=DEFAULTS))
+                        return result
+                    self.assertEqual(deliver(self.db,a,sub,"test:1000",{"body":"test"},{},fake,now=1000),result)
+                    receipts=self.db.execute("select device,result,claim_id from push_delivery order by device").fetchall()
+                    self.assertEqual([x[:2] for x in receipts],[(a,result),(b,result)])
+                    self.assertTrue(receipts[0][2])
+                    self.assertEqual(receipts[0][2],receipts[1][2])
+                    found=self.db.execute("select subscription,last_result from push_devices where id=?",(b,)).fetchone()
+                    if result=="expired" and new_sub==sub:
+                        self.assertIsNone(found)
+                    else:
+                        self.assertEqual(json.loads(found[0]),new_sub)
+                        self.assertEqual(found[1],result if new_sub==sub else None)
+                    self.assertEqual(read(self.db),before)
+        # A receipt collision must not finalize the target's independent claim.
+        self.db.execute("delete from push_devices")
+        self.db.execute("delete from push_delivery")
+        self.db.execute("insert into push_devices(id,endpoint,subscription,prefs) values(?,?,?,?)",(a,sub["endpoint"],json.dumps(sub),json.dumps(DEFAULTS)))
+        self.db.execute("insert into push_delivery(device,event,created,result,claim_id) values(?,?,?,?,?)",(b,"test:1000",1000,"claimed","independent"))
+        def collide(sub,message,conf,ttl):
+            with closing(connect(self.path)) as other,patch("notifications.transport_config",return_value={"public":"fictional"}):
+                change(other,dict(action="enable",id=b,subscription=sub,prefs=DEFAULTS))
+            return "accepted"
+        self.assertEqual(deliver(self.db,a,sub,"test:1000",{"body":"test"},{},collide,now=1000),"accepted")
+        self.assertEqual(self.db.execute("select result,claim_id from push_delivery where device=?",(b,)).fetchone(),("claimed","independent"))
+        self.assertEqual(read(self.db),before)
+
+    def test_notification_claim_migration_and_legacy_mode(self):
+        from notifications import CENTRAL, DEFAULTS, LEGACY_DEFAULTS, EXTRA_DEFAULTS, ACTIVE_CATEGORIES, tick
+        # Recreate the exact pre-expansion receipt table in a temporary database.
+        self.db.execute("drop table push_delivery")
+        self.db.execute("create table push_delivery(device text not null,event text not null,created integer not null,result text not null,primary key(device,event))")
+        self.db.execute("insert into push_delivery values(?,?,?,?)",("a"*36,"test:1000",1000,"accepted"))
+        before=read(self.db)
+        migrate(self.path)
+        migrate(self.path)
+        self.assertEqual(self.db.execute("select result,claim_id from push_delivery").fetchone(),("accepted",None))
+        self.assertEqual(read(self.db),before)
+        # Mixed settings remain valid even with only legacy delivery enabled.
+        now=dt.datetime(2027,1,4,9,tzinfo=CENTRAL)
+        r=row("Fictional overdue")
+        r["months"][0].update(date=2,amount=1000)
+        self.d["years"]["2027"]={"rows":[r]}
+        write(self.db,self.rev,self.d)
+        before=read(self.db)
+        a,b=("a"*36,"b"*36)
+        p={**DEFAULTS,**dict.fromkeys(EXTRA_DEFAULTS,True),"day":4}
+        for ident,prefs in ((a,{**LEGACY_DEFAULTS,"day":4}),(b,p)):
+            sub={"endpoint":"https://web.push.apple.com/"+ident,"keys":{}}
+            self.db.execute("insert into push_devices(id,endpoint,subscription,prefs) values(?,?,?,?)",(ident,sub["endpoint"],json.dumps(sub),json.dumps(prefs)))
+        original=self.db.execute("select id,subscription,prefs from push_devices order by id").fetchall()
+        sent=[]
+        def fake(sub,message,conf,ttl):
+            sent.append(message["tag"])
+            return "accepted"
+        with patch("notifications.ACTIVE_CATEGORIES",("auto","debt")):
+            tick(self.db,now,{"test":True},fake)
+            tick(self.db,now,{"test":True},fake)
+        self.assertEqual(sent,["debt-2027-01","debt-2027-01"])
+        self.assertEqual(self.db.execute("select id,subscription,prefs from push_devices order by id").fetchall(),original)
         self.assertEqual(read(self.db),before)
 
     def test_notification_endpoint_validation(self):

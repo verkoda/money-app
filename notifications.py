@@ -11,6 +11,7 @@ LEGACY_DEFAULTS = dict(auto=True, debt=True, details=False, hour=7, day=1)
 EXTRA_DEFAULTS = dict(overdue=False, upcoming=False, renewal=False, reconcile=False, health=False)
 DEFAULTS = {**LEGACY_DEFAULTS, **EXTRA_DEFAULTS}
 CATEGORIES = ('auto','debt','overdue','upcoming','renewal','reconcile','backup','integrity')
+ACTIVE_CATEGORIES = CATEGORIES  # Rollback build limits this to the original two rules.
 MAX_DEVICES = 8
 TEST_COOLDOWN = 60
 
@@ -311,6 +312,8 @@ def deliver(db, ident, sub, event, message, conf, sender=None, ttl=3600, now=Non
         raw=current[0]
         category=event.split(":",1)[0]
         if category in CATEGORIES:
+            if category not in ACTIVE_CATEGORIES:
+                return "disabled"
             at=dt.datetime.fromtimestamp(now,dt.timezone.utc)
             prefs=settings(json.loads(current[1]))
             if event_key(category,at,prefs)!=event:
@@ -362,7 +365,7 @@ def tick(db, now, conf, sender=None, clock=None, state=None):
     rows=db.execute("select id,subscription from push_devices order by id").fetchall()
     for ident,raw in rows:
         sub=json.loads(raw)
-        for category in CATEGORIES:
+        for category in ACTIVE_CATEGORIES:
             at=clock() if clock else now
             stamp=at.astimezone(CENTRAL).date().isoformat()
             event=category+":"+(stamp[:7] if category in ("debt","reconcile") else stamp)
