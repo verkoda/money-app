@@ -1781,6 +1781,7 @@ async function openPushSettings(){
     await navigator.serviceWorker.register("/sw.js",{scope:"/",updateViaCache:"none"});
     pushRegistration=await navigator.serviceWorker.ready;
     pushSubscription=await pushRegistration.pushManager.getSubscription();
+    if(!pushSubscription)localStorage.removeItem("reserve.push.expired");
     const d=pushDevice(),p=d?.prefs||pushState.defaults,enabled=!!d&&!!pushSubscription;
     const check=(name,label)=>'<label class="check"><input type="checkbox" name="'+name+'"'+(p[name]?' checked':'')+'> '+label+'</label>';
     const hours=Object.fromEntries(Array.from({length:7},(_,i)=>[i+5,(i+5)+" AM"]));
@@ -1814,6 +1815,7 @@ async function submitPush(){
   busy=true;
   try{
     // The subscribe call must occur directly in the user's submit gesture.
+    if(pushSubscription&&localStorage.getItem("reserve.push.expired"))throw Error("Renew the expired browser subscription before enabling.");
     if(!pushSubscription){
       pushSubscription=await pushRegistration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushKey(pushState.publicKey)});
     }
@@ -1832,7 +1834,11 @@ async function testPush(){
     alert(result==="accepted"?"Push service accepted the test. Check Notification Center; receipt is not yet confirmed.":result==="expired"?"Subscription expired. Enable notifications again.":"Test not accepted. Check Core configuration.");
     if(result==="expired"){
       // Do not re-register a browser subscription known to have expired.
-      try{if(pushSubscription){await pushSubscription.unsubscribe();}}catch(_){}
+      localStorage.setItem("reserve.push.expired","1");
+      try{
+        if(pushSubscription)await pushSubscription.unsubscribe();
+        if(!await pushRegistration.pushManager.getSubscription())localStorage.removeItem("reserve.push.expired");
+      }catch(_){}
       pushSubscription=null;dirty=false;dialog.close();render();
     }
   }catch(e){alert(e.message);}
@@ -1850,6 +1856,7 @@ async function renewPush(){
       if(await pushRegistration.pushManager.getSubscription())throw Error("Browser subscription could not be removed. Try renewal again.");
     }
     pushSubscription=null;
+    localStorage.removeItem("reserve.push.expired");
     // Preserve the switches/day/hour already in the open editor.
     form.querySelector('button[type="submit"]').textContent="Enable";
     form.querySelectorAll('[data-act="pushTest"],[data-act="pushDisable"],[data-act="pushRenew"]').forEach(el=>el.remove());

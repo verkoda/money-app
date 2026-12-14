@@ -395,11 +395,146 @@ class Core(unittest.TestCase):
         def fake(sub, message, conf, ttl):
             calls.append(message)
             return "accepted"
+        self.d["years"]["2027"]={"rows":rows}
+        write(self.db,self.rev,self.d)
         before=read(self.db)
-        self.assertEqual(deliver(self.db,ident,sub,*events[0],{},fake),"accepted")
-        self.assertEqual(deliver(self.db,ident,sub,*events[0],{},fake),"duplicate")
+        self.assertEqual(deliver(self.db,ident,sub,*events[0],{},fake,now=int(now.timestamp())),"accepted")
+        self.assertEqual(deliver(self.db,ident,sub,*events[0],{},fake,now=int(now.timestamp())),"duplicate")
         self.assertEqual(len(calls),1)
         self.assertEqual(read(self.db),before)
+
+    def test_notification_preferences_revalidated_at_claim(self):
+        from notifications import CENTRAL, DEFAULTS, tick
+        from contextlib import closing
+        now=dt.datetime(2027,1,15,9,tzinfo=CENTRAL)
+        bill=row("Fictional private bill")
+        bill["method"]="auto"
+        bill["months"][0].update(date=15,amount=12345)
+        self.d["years"]["2027"]={"rows":[bill]}
+        write(self.db,self.rev,self.d)
+        before=read(self.db)
+        p={**DEFAULTS,"day":15,"details":True}
+        ids=["a"*36,"b"*36]
+        subs=[{"endpoint":"https://web.push.apple.com/"+i,"keys":{}} for i in ids]
+        for change, expected in (
+            ("disable_auto",["debt"]),
+            ("hide_details",["auto","debt"]),
+            ("disable_debt",["auto"]),
+            ("hour",["debt"]),
+            ("day",["auto"]),
+            ("remove",[]),
+            ("replace",[]),
+            ("replace_keys",[]),
+        ):
+            with self.subTest(change=change):
+                self.db.execute("delete from push_devices")
+                self.db.execute("delete from push_delivery")
+                for ident,sub in zip(ids,subs):
+                    self.db.execute("insert into push_devices(id,endpoint,subscription,prefs) values(?,?,?,?)",(ident,sub["endpoint"],json.dumps(sub),json.dumps(p)))
+                calls=[]
+                def fake(sub,message,conf,ttl):
+                    self.assertFalse(self.db.in_transaction)
+                    calls.append((sub["endpoint"],message))
+                    if len(calls)==1:
+                        with closing(connect(self.path)) as other:
+                            if change=="remove":
+                                other.execute("delete from push_devices where id=?",(ids[1],))
+                            elif change in ("replace","replace_keys"):
+                                new={**subs[1],"keys":{"changed":"true"}}
+                                if change=="replace":
+                                    new["endpoint"]="https://web.push.apple.com/new"
+                                other.execute("update push_devices set endpoint=?,subscription=? where id=?",(new["endpoint"],json.dumps(new),ids[1]))
+                            else:
+                                updated={**p}
+                                k,v={"disable_auto":("auto",False),"hide_details":("details",False),"disable_debt":("debt",False),"hour":("hour",10),"day":("day",16)}[change]
+                                updated[k]=v
+                                other.execute("update push_devices set prefs=? where id=?",(json.dumps(updated),ids[1]))
+                    return "accepted"
+                tick(self.db,now,{"test":True},fake)
+                second=[m for endpoint,m in calls if endpoint==subs[1]["endpoint"]]
+                self.assertEqual([m["tag"].split("-")[0] for m in second],expected)
+                if change=="hide_details":
+                    self.assertNotIn("Fictional private bill",second[0]["body"])
+                    self.assertNotIn("123.45",second[0]["body"])
+                    self.assertIn("1 automatic payment",second[0]["body"])
+                    # Re-enable details after the first claim; no repeat.
+                    self.db.execute("update push_devices set prefs=? where id=?",(json.dumps(p),ids[1]))
+                    count=len(calls)
+                    tick(self.db,now,{"test":True},fake)
+                    self.assertEqual(len(calls),count)
+                self.assertEqual(read(self.db),before)
+
+    def test_notification_test_cooldown_across_identity_changes(self):
+        from notifications import DEFAULTS, change, cooldown_digests
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.hazmat.primitives import serialization
+        public=ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)
+        enc=lambda b:base64.urlsafe_b64encode(b).decode().rstrip("=")
+        subs=[{"endpoint":"https://web.push.apple.com/"+str(i),"keys":{"p256dh":enc(public),"auth":enc(b"x"*16)}} for i in range(3)]
+        a,b,c,d=("a"*36,"b"*36,"c"*36,"d"*36)
+        before=read(self.db)
+        calls=[]
+        def fake(sub,message,conf,ttl):
+            self.assertFalse(self.db.in_transaction)
+            self.assertEqual(ttl,120)
+            calls.append(sub["endpoint"])
+            return "accepted"
+        def act(at,action,ident,sub=None):
+            body=dict(action=action,id=ident)
+            if sub is not None:
+                body.update(subscription=sub,prefs=DEFAULTS)
+            with patch("notifications.time.time",return_value=at),patch("notifications.transport_config",return_value={"public":"fictional"}),patch("notifications.send_push",side_effect=fake):
+                return change(self.db,body)
+        def blocked(at,ident):
+            with self.assertRaisesRegex(ValueError,"Wait 60 seconds"):
+                act(at,"test",ident)
+        act(1000,"enable",a,subs[0])
+        self.assertEqual(act(1000,"test",a)["testResult"],"accepted")
+        blocked(1001,a)
+        blocked(1059,a)
+        self.assertEqual(act(1060,"test",a)["testResult"],"accepted")
+        act(1061,"enable",b,subs[0])
+        blocked(1061,b)
+        self.assertEqual(self.db.execute("select last_test from push_devices where id=?",(b,)).fetchone()[0],1060)
+        self.assertEqual(self.db.execute("select result from push_delivery where device=? and event='test:1000'",(b,)).fetchone(),("accepted",))
+        self.assertEqual(self.db.execute("select result from push_delivery where device=? and event='test:1060'",(b,)).fetchone(),("accepted",))
+        # Target already exists and has a more recent cooldown and receipt.
+        act(1065,"enable",c,subs[1])
+        self.assertEqual(act(1065,"test",c)["testResult"],"accepted")
+        act(1066,"enable",c,subs[0])
+        blocked(1124,c)
+        self.assertEqual(self.db.execute("select last_test from push_devices where id=?",(c,)).fetchone()[0],1065)
+        self.assertEqual(self.db.execute("select count(*) from push_delivery where device=?",(c,)).fetchone()[0],3)
+        # Disable/re-enable with the same endpoint but a new UUID.
+        act(1124,"disable",c)
+        self.assertIsNone(self.db.execute("select endpoint from push_devices where id=?",(c,)).fetchone())
+        act(1124,"enable",d,subs[0])
+        blocked(1124,d)
+        self.assertEqual(act(1125,"test",d)["testResult"],"accepted")
+        # Same device, changed endpoint after unsubscribe: device digest survives.
+        act(1126,"disable",d)
+        act(1126,"enable",d,subs[2])
+        blocked(1184,d)
+        self.assertEqual(act(1185,"test",d)["testResult"],"accepted")
+        self.assertEqual(len(calls),5)
+        stored=self.db.execute("select digest,tested from push_test_cooldown").fetchall()
+        self.assertEqual(set(key for key,_ in stored),set(cooldown_digests(d,subs[2]["endpoint"])))
+        self.assertTrue(all(len(key)==64 and tested==1185 for key,tested in stored))
+        self.assertEqual(read(self.db),before)
+
+    def test_notification_inflight_expiry_does_not_remove_replacement(self):
+        from notifications import DEFAULTS,deliver
+        from contextlib import closing
+        ident="a"*36
+        sub={"endpoint":"https://web.push.apple.com/example","keys":{"old":"true"}}
+        replacement={**sub,"keys":{"new":"true"}}
+        self.db.execute("insert into push_devices(id,endpoint,subscription,prefs) values(?,?,?,?)",(ident,sub["endpoint"],json.dumps(sub),json.dumps(DEFAULTS)))
+        def fake(sub,message,conf,ttl):
+            with closing(connect(self.path)) as other:
+                other.execute("update push_devices set subscription=? where id=?",(json.dumps(replacement),ident))
+            return "expired"
+        self.assertEqual(deliver(self.db,ident,sub,"test:1000",{"body":"test"},{},fake,now=1000),"expired")
+        self.assertEqual(json.loads(self.db.execute("select subscription from push_devices where id=?",(ident,)).fetchone()[0]),replacement)
 
     def test_notification_endpoint_validation(self):
         from notifications import subscription

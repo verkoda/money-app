@@ -163,7 +163,7 @@ def remember_test(db, ident, endpoint, tested):
             db.execute("insert into push_test_cooldown values(?,?) on conflict(digest) do update set tested=max(tested,excluded.tested)",(digest,tested))
 
 
-def deliver(db, ident, sub, event, message, conf, sender=send_push, ttl=3600, now=None):
+def deliver(db, ident, sub, event, message, conf, sender=None, ttl=3600, now=None):
     # The claim is the linearization point: a committed preference edit before
     # this transaction wins. Already claimed/in-flight pushes cannot be recalled.
     # Never hold the write lock during provider I/O.
@@ -185,7 +185,7 @@ def deliver(db, ident, sub, event, message, conf, sender=send_push, ttl=3600, no
         if not db.execute("insert or ignore into push_delivery values(?,?,?,?)",(ident,event,now,"claimed")).rowcount:
             return "duplicate"
     try:
-        result=sender(sub,message,conf,ttl)
+        result=(sender or send_push)(sub,message,conf,ttl)
     except Exception:
         result="failed"
     if result not in ("accepted","expired","failed"):
@@ -201,7 +201,7 @@ def deliver(db, ident, sub, event, message, conf, sender=send_push, ttl=3600, no
     return result
 
 
-def tick(db, now, conf, sender=send_push, clock=None):
+def tick(db, now, conf, sender=None, clock=None):
     if not conf:
         return
     # Snapshot registrations only. No preference or payload snapshot survives
