@@ -6,6 +6,7 @@ from core import connect, read, write, guard, check, Conflict, DB
 from transfer import preview, export
 from plans import list_plans, mutate_plan
 from calendar_pdf import generate
+from notifications import public_status, change as change_notifications, run_scheduler
 
 ROOT = Path(__file__).resolve().parent
 VERSION = (ROOT / "VERSION").read_text().split()[0]
@@ -135,7 +136,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/":
             path = "/index.html"
         if not post and re.fullmatch(
-            r"/(index\.html|style\.css|app\.js|manifest\.webmanifest|assets/((?:reserve-icon|patina-glass)\.svg|blackened-copper\.png|icon-(180|192|512)\.png|(?:manrope|inter)\.ttf))",
+            r"/(index\.html|style\.css|app\.js|sw\.js|manifest\.webmanifest|assets/((?:reserve-icon|patina-glass)\.svg|blackened-copper\.png|icon-(180|192|512)\.png|(?:manrope|inter)\.ttf))",
             path,
         ):
             return self.send(
@@ -144,6 +145,12 @@ class Handler(BaseHTTPRequestHandler):
             )
         with closing(connect(self.server.database)) as db:
             info = dict(commit=ROOT.name, version=VERSION)
+            if path == "/api/notifications":
+                if not post:
+                    return self.send(public_status(db))
+                size = int(h["Content-Length"])
+                check(0 < size <= 8192, "Notification request too large")
+                return self.send(change_notifications(db, json.loads(self.rfile.read(size))))
             if post and path == "/api/plan":
                 size = int(h["Content-Length"])
                 check(0 < size <= 32000, "Plan request too large")
@@ -230,4 +237,13 @@ def serve(host, owner, database=DB, port=8775):
 
 
 if __name__ == "__main__":
-    serve(os.environ["HOST"], os.environ["OWNER"]).serve_forever()
+    import threading
+    stop = threading.Event()
+    server = serve(os.environ["HOST"], os.environ["OWNER"])
+    worker = threading.Thread(target=run_scheduler, args=(server.database, STATE / "maintenance", stop), daemon=True)
+    worker.start()
+    try:
+        server.serve_forever()
+    finally:
+        stop.set()
+        server.server_close()
