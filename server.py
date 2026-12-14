@@ -133,6 +133,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({}, status=403)
             if (STATE / "maintenance").exists():
                 return self.send(dict(error="Updating"), status=503)
+        # Version queries are permitted only for the explicitly allowlisted
+        # static shell, never for API, exports or authorization checks.
+        if not post and "?" in path:
+            static_path, query = path.split("?", 1)
+            if re.fullmatch(
+                r"/(index\.html|style\.css|app\.js|assets/((?:reserve-icon|patina-glass)\.svg|blackened-copper\.png|icon-(180|192|512)\.png|(?:manrope|inter)\.ttf))",
+                static_path,
+            ):
+                if query != "v=" + VERSION:
+                    return self.send({}, status=404)
+                path = static_path
         if path == "/":
             path = "/index.html"
         if not post and re.fullmatch(

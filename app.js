@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.33",
+const VERSION = "0.0.34",
   MONTHS = [
     "January",
     "February",
@@ -1398,7 +1398,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.33//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.34//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
@@ -2204,12 +2204,14 @@ function finishStartup(){
   if(matchMedia("(prefers-reduced-motion: reduce)").matches)splash.hidden=true;
   else setTimeout(()=>{splash.hidden=true;},180);
 }
-function startupProblem(){
+function startupProblem(message="Connection unavailable. Check Tailscale and try again."){
   const splash=$("#startup");
   if(!splash)return;
   splash.dataset.phase="error";
-  $("#startup-message").textContent="Connection unavailable. Check Tailscale and try again.";
+  $("#startup-message").textContent=message;
   $("#startup-retry").hidden=false;
+  $("#startup-reload").hidden=false;
+  $("#startup-repair").hidden=!("serviceWorker" in navigator && "caches" in window);
 }
 async function loadInitialState(manual=false){
   if(startupComplete||startupRequest||document.hidden)return;
@@ -2219,13 +2221,20 @@ async function loadInitialState(manual=false){
     splash.dataset.phase="loading";
     $("#startup-message").textContent="Opening ledger…";
     $("#startup-retry").hidden=true;
+    $("#startup-reload").hidden=true;
+    $("#startup-repair").hidden=true;
   }
   const controller=new AbortController();
   const deadline=setTimeout(()=>controller.abort(),10000);
   try{
     const value=await api("state",undefined,controller.signal);
+    if (value.version !== VERSION) {
+      startupProblem("New release available. Reload RESERVE to continue.");
+      return;
+    }
     install(value);
     finishStartup();
+    prepareShell();
   }catch(e){
     online=false;
     startupProblem();
@@ -2234,7 +2243,39 @@ async function loadInitialState(manual=false){
     startupRequest=false;
   }
 }
+// Register without prompting for notifications; keep the existing push registration.
+function prepareShell(){
+  if(!isSecureContext||!("serviceWorker" in navigator))return;
+  navigator.serviceWorker.register("/sw.js",{scope:"/",updateViaCache:"none"})
+    .then(registration=>registration.active?.postMessage({type:"prime-shell"}))
+    .catch(()=>{}); // Caching is optional; the ledger remains network-only.
+}
 $("#startup-retry")?.addEventListener("click",()=>loadInitialState(true));
+$("#startup-reload")?.addEventListener("click",()=>location.reload());
+$("#startup-repair")?.addEventListener("click",async()=>{
+  const button=$("#startup-repair");
+  button.disabled=true;
+  try{
+    const registration=await navigator.serviceWorker.getRegistration("/");
+    if(!registration)throw Error("No cache installed");
+    await registration.update();
+    if(!registration.active)throw Error("No active worker");
+    // Refill atomically before removing older shell caches. Keep push and preferences.
+    await new Promise((resolve,reject)=>{
+      const channel=new MessageChannel();
+      const timer=setTimeout(()=>{channel.port1.close();reject(Error("Refresh timed out"));},15000);
+      channel.port1.onmessage=event=>{
+        clearTimeout(timer);channel.port1.close();
+        if(event.data?.ok)resolve();else reject(Error("Refresh failed"));
+      };
+      registration.active.postMessage({type:"repair-shell"},[channel.port2]);
+    });
+    location.reload();
+  }catch(_){
+    $("#startup-message").textContent="Could not refresh app files. Check Tailscale and reload.";
+    button.disabled=false;
+  }
+});
 async function sync() {
   if (busy || dialog.open || failed || document.hidden || annualGestureActive || statusHold) return;
   if (!startupComplete) return loadInitialState();
