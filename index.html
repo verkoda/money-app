@@ -7,11 +7,53 @@
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
     <meta name="theme-color" content="#0A0605" />
-    <title>RESERVE · 0.0.34</title>
-    <link rel="stylesheet" href="/style.css?v=0.0.34" />
+    <title>RESERVE · 0.0.35</title>
+    <style id="startup-critical">
+body.startup-active{margin:0;font:15px/1.45 system-ui,-apple-system,sans-serif;color:#FFFBF3;background:#0A0605}
+.startup,.startup *{box-sizing:border-box}
+.startup button{font:inherit;cursor:pointer}
+/* v0.0.32 — RESERVE cold-start shell. Same assets and palette as the ledger. */
+.startup[hidden],#startup-retry[hidden],#startup-reload[hidden],#startup-repair[hidden]{display:none!important}
+@media screen{
+  body.startup-active{overflow:hidden;background:#0A0605}
+  body.startup-active>header,body.startup-active>main,body.startup-active>nav,body.startup-active>#alert{visibility:hidden}
+  .startup{
+    position:fixed;inset:0;z-index:1000;isolation:isolate;display:grid;place-items:center;
+    overflow:auto;overscroll-behavior:contain;
+    padding:max(22px,env(safe-area-inset-top)) max(22px,env(safe-area-inset-right)) max(22px,env(safe-area-inset-bottom)) max(22px,env(safe-area-inset-left));
+    background:radial-gradient(ellipse at 50% 28%,#79412438,transparent 58%),linear-gradient(160deg,#0A060548,#0A0605C9),#0A0605;
+    color:#FFFBF3;color-scheme:dark;opacity:1;transition:opacity 180ms ease-out;
+  }
+  .startup[data-phase="ready"]{opacity:0;pointer-events:none}
+  .startup-glass{
+    width:min(100%,400px);display:flex;flex-direction:column;align-items:center;text-align:center;
+    padding:clamp(24px,6vw,42px) 20px 32px;border:1px solid #79412477;border-top-color:#D6A17C80;
+    border-radius:26px;background:linear-gradient(150deg,#27180FB8,#190B027D 52%,#0A0605CF);
+    box-shadow:inset 0 1px 0 #FFCE9E24,0 24px 70px #0008;
+
+  }
+  .startup-mark{display:block;width:clamp(94px,27vw,136px);height:auto;border-radius:23%;filter:drop-shadow(0 8px 18px #0008)}
+  .startup-wordmark{font-family:system-ui,sans-serif;font-size:clamp(36px,10vw,51px);font-weight:700;letter-spacing:.10em;line-height:1.2;margin:18px 0 5px;color:#FFFBF3}
+  .startup-eyebrow{font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:#C4A693}
+  .startup-credit{width:100%;margin:30px 0 26px;padding-top:25px;border-top:1px solid #79412477}
+  .startup-motto{font-family:system-ui,sans-serif;font-size:clamp(18px,5.3vw,25px);font-weight:750;letter-spacing:.035em;color:#FFCE9E}
+  .startup-byline{font-size:14px;margin-top:7px;color:#FFFBF3;font-weight:550}
+  .startup-progress{position:relative;width:64%;height:4px;overflow:hidden;border-radius:999px;background:#3D1C09;border:1px solid #79412455}
+  .startup-progress span{position:absolute;inset:0 auto 0 0;width:42%;border-radius:999px;background:linear-gradient(90deg,#C45525,#E77C34,#FFCE9E);animation:reserve-startup-sweep 1.2s ease-in-out infinite}
+  #startup-message{margin-top:12px;font-size:12px;color:#C4A693;max-width:270px;line-height:1.5}
+  .startup[data-phase="error"] .startup-progress{visibility:hidden}
+  .startup[data-phase="error"] #startup-message{color:#FFCE9E}
+  #startup-retry,#startup-reload,#startup-repair{margin-top:15px;min-height:44px;min-width:120px;background:linear-gradient(155deg,#794124,#3D1C09);color:#FFFBF3;border:1px solid #794124;border-radius:12px}
+  @keyframes reserve-startup-sweep{0%{transform:translateX(-100%)}100%{transform:translateX(240%)}}
+  @media(max-height:540px){.startup-glass{padding:18px}.startup-mark{width:78px}.startup-wordmark{font-size:34px;margin-top:8px}.startup-credit{margin:16px 0;padding-top:14px}}
+  @media(prefers-reduced-motion:reduce){.startup{transition:none}.startup-progress span{animation:none;left:29%}}
+}
+@media print{.startup{display:none!important}body.startup-active>header,body.startup-active>main,body.startup-active>nav{visibility:visible}}
+    </style>
+    <link id="app-style" rel="stylesheet" href="/style.css?v=0.0.35" media="print" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="apple-touch-icon" href="/assets/icon-180.png?v=0.0.34" />
-    <link rel="icon" href="/assets/reserve-icon.svg?v=0.0.34" />
+    <link rel="apple-touch-icon" href="/assets/icon-180.png?v=0.0.35" />
+    <link rel="icon" href="/assets/reserve-icon.svg?v=0.0.35" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="RESERVE" />
     <meta
@@ -22,7 +64,21 @@
   <body class="startup-active">
     <section id="startup" class="startup no-print" aria-label="RESERVE startup" data-phase="loading">
       <div class="startup-glass">
-        <img class="startup-mark" src="/assets/reserve-icon.svg?v=0.0.34" width="136" height="136" alt="" fetchpriority="high" />
+        <svg class="startup-mark" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" width="136" height="136" viewBox="0 0 512 512">
+<defs>
+<radialGradient id="base" cx=".18" cy=".08" r=".96"><stop stop-color="#794124"/><stop offset=".34" stop-color="#27180F"/><stop offset="1" stop-color="#0A0605"/></radialGradient>
+<linearGradient id="rim" x1="0" y1="0" x2=".95" y2="1"><stop stop-color="#FFCE9E"/><stop offset=".23" stop-color="#C45525"/><stop offset=".54" stop-color="#57260E"/><stop offset=".83" stop-color="#D6A17C"/><stop offset="1" stop-color="#FFCE9E"/></linearGradient>
+<linearGradient id="mark" x1=".1" y1="0" x2=".9" y2="1"><stop stop-color="#FFFBF3"/><stop offset=".42" stop-color="#FFCE9E"/><stop offset=".73" stop-color="#D6A17C"/><stop offset="1" stop-color="#FFCE9E"/></linearGradient>
+<linearGradient id="ribbon" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#E77C34"/><stop offset="1" stop-color="#794124"/></linearGradient>
+</defs>
+<rect width="512" height="512" fill="#0A0605"/>
+<rect x="19" y="19" width="474" height="474" rx="108" fill="url(#base)" stroke="url(#rim)" stroke-width="5"/>
+<rect x="28" y="28" width="456" height="456" rx="100" fill="none" stroke="#794124" stroke-width="2"/>
+<path d="M210 299H258V395L234 376L210 395Z" fill="url(#ribbon)" stroke="#D6A17C" stroke-width="1.5"/>
+<path d="M146 365V133H262C325 133 361 172 361 222C361 270 331 303 284 311L365 381H308L230 313H202V278H261C300 278 321 256 321 222C321 188 299 170 262 170H182V365Q182 383 164 383Q146 383 146 365Z" transform="translate(3 4)" fill="#0A0605" opacity=".8"/>
+<path d="M146 365V133H262C325 133 361 172 361 222C361 270 331 303 284 311L365 381H308L230 313H202V278H261C300 278 321 256 321 222C321 188 299 170 262 170H182V365Q182 383 164 383Q146 383 146 365Z" fill="url(#mark)" stroke="#FFCE9E" stroke-width="1.5" stroke-linejoin="round"/>
+<g fill="url(#ribbon)" stroke="#FFCE9E" stroke-width="1.5"><rect x="208" y="188" width="87" height="10" rx="5"/><rect x="208" y="220" width="87" height="10" rx="5"/><rect x="208" y="252" width="87" height="10" rx="5"/></g>
+</svg>
         <div class="startup-wordmark">reserve.</div>
         <div class="startup-eyebrow">Household finance system</div>
         <div class="startup-credit">
@@ -39,7 +95,7 @@
     </section>
     <header>
       <div class="brand">
-        <img src="/assets/icon-180.png?v=0.0.34" alt="" width="46" height="46" />
+        <img src="/assets/icon-180.png?v=0.0.35" alt="" width="46" height="46" />
         <div>
           <div class="wordmark">reserve.</div>
           <div class="eyebrow">Household finance system</div>
@@ -50,7 +106,7 @@
           <span class="save-icon" aria-hidden="true"></span><span id="save-label">Ready</span>
         </span>
         <button id="theme" title="Toggle appearance">◐</button
-        ><small>v0.0.34</small>
+        ><small>v0.0.35</small>
       </div>
     </header>
     <aside id="alert" class="no-print" role="status"></aside>
@@ -58,6 +114,6 @@
     <nav id="nav" aria-label="Main navigation"></nav>
     <dialog id="editor"><form id="form"></form></dialog>
     <input type="file" id="import" accept=".json,.csv,.xlsx" hidden />
-    <script src="/app.js?v=0.0.34"></script>
+    <script defer src="/app.js?v=0.0.35"></script>
   </body>
 </html>
