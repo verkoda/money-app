@@ -63,3 +63,9 @@ The approved reduced-glow mockup is the visual acceptance reference: near-black 
 - Dark-mode checkbox controls use copper switches while retaining native checkbox semantics, labels, form submission, keyboard focus and reduced-motion/forced-colors behavior. Debt editor groups related numeric fields, without changing stored values or calculations.
 - Historical tables use isolated scrolling, opaque frozen columns and explicit stacking; annual matrix is untouched. More concentrated metallic edges and specular highlights, no additional animation loops or dependencies.
 - Preserve existing nav, logo, background artwork, status actions and financial logic. Rollback: `backup/pre-editor-refinement` (v0.0.22).
+
+## Debt workspace — v0.0.24
+- User-approved v0.0.23 colors, material background, copper switches, logo and floating navigation are frozen. New debt layout uses existing tokens and surfaces, no recoloring.
+- Recorded balance/payment summary, zero-balance count, account cards with recorded balance, payment, APR, calculated limit remaining and balance-to-limit bar when meaningful; unknown values remain unknown. No credit-account classification or projected payoff dates inferred. History is expandable, newest-first, with open state preserved across refresh. The plan engine is deferred to v0.0.25.
+- Editor placement accounts for safe-area insets, including status bar and landscape edges. Existing line-item/account settings focus their heading instead of auto-opening a keyboard; monthly editing and add forms retain quick entry. Collapsible note and numeric inputs remain native. Actual iOS acceptance pending.
+- No backend, schema, calculation, payment action or save callback changes. Rollback: `backup/pre-debt-workspace` (v0.0.23).
