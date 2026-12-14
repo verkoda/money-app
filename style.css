@@ -1532,3 +1532,95 @@ dt {
  .trend-raw>.history-scroll{max-width:100%;margin:8px 0}
  .trend-raw .history-matrix .sticky{max-width:160px;white-space:normal;overflow-wrap:anywhere}
 }
+
+/* v0.0.27 — Annual ledger finishing touch. Dark annual table only. */
+@media screen {
+  body:not(.light) .annual-scroll {
+    background:#0A0605;
+    border:1px solid #79412488;
+    border-top-color:#AB806B99;
+    box-shadow:inset 0 1px 0 #FFCE9E19,0 8px 22px #0004;
+    --annual-grid:#7941243D;
+    --annual-cell:#120E0C;
+    --annual-alt:#171210;
+    --annual-header:#211915;
+  }
+  body:not(.light) .annual-matrix th,
+  body:not(.light) .annual-matrix td {
+    border-right-color:var(--annual-grid);
+    border-bottom-color:var(--annual-grid);
+  }
+  body:not(.light) .annual-matrix tbody tr td {background:var(--annual-cell)}
+  body:not(.light) .annual-matrix tbody tr:nth-child(even) td {background:var(--annual-alt)}
+  body:not(.light) .annual-matrix th,
+  body:not(.light) .annual-matrix th.sticky {background:var(--annual-header);color:var(--ink)}
+  body:not(.light) .annual-matrix th.selected-month {
+    color:var(--highlight);
+    box-shadow:inset 0 -2px 0 var(--highlight);
+  }
+  body:not(.light) .annual-matrix tbody td.sticky {
+    box-shadow:1px 0 0 #79412466,4px 0 8px #0004;
+  }
+  body:not(.light) .annual-matrix tbody .summary td,
+  body:not(.light) .annual-matrix tbody .summary td.sticky {
+    background:var(--annual-header);
+    color:var(--highlight);
+    border-bottom-color:#79412455;
+  }
+  body:not(.light) .annual-matrix .sticky button {
+    color:var(--ink);background:none;border-color:transparent;
+  }
+  body:not(.light) .annual-matrix td:not(.sticky) button[data-act="cell"] {
+    color:var(--ink);
+    background:none;
+    border:1px solid transparent;
+    border-radius:8px;
+    font-weight:600;
+    font-variant-numeric:tabular-nums;
+  }
+  body:not(.light) .annual-matrix td:not(.sticky) button[data-act="cycleStatus"] {
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:5px;
+    color:var(--status);
+    background:none;
+    border:1px solid transparent;
+    border-radius:7px;
+    font-weight:500;
+    white-space:normal;
+  }
+  body:not(.light) .annual-matrix td:not(.sticky) button[data-act="cycleStatus"] > span {
+    display:inline-block;
+    width:6px;height:6px;
+    flex:0 0 6px;
+    border-radius:50%;
+    font-size:0;line-height:0;
+    background:currentColor;
+  }
+  body:not(.light) .annual-matrix button[data-act="cycleStatus"].cleared,
+  body:not(.light) .annual-scroll + .legend .cleared {--status:#8FBE8D}
+  body:not(.light) .annual-matrix button[data-act="cycleStatus"].partial,
+  body:not(.light) .annual-scroll + .legend .partial {--status:#C48DAD}
+  body:not(.light) .annual-matrix button[data-act="cycleStatus"].pending,
+  body:not(.light) .annual-scroll + .legend .pending {--status:#D6BD80}
+  body:not(.light) .annual-matrix button[data-act="cycleStatus"].moved,
+  body:not(.light) .annual-scroll + .legend .moved {--status:#D6A17C}
+  body:not(.light) .annual-matrix button[data-act="cycleStatus"].forecast,
+  body:not(.light) .annual-scroll + .legend .forecast {--status:#89AEB9}
+  body:not(.light) .annual-matrix button[data-act="cycleStatus"].unmarked,
+  body:not(.light) .annual-scroll + .legend .unmarked {--status:var(--text-secondary)}
+  body:not(.light) .annual-matrix button:focus-visible {
+    outline:2px solid var(--highlight);outline-offset:-2px;
+  }
+  body:not(.light) .annual-matrix td:not(.sticky) button[data-act="cell"]:active,
+  body:not(.light) .annual-matrix td:not(.sticky) button[data-act="cycleStatus"]:active {
+    background:#79412433;border-color:#79412477;
+  }
+  @media(hover:hover) and (pointer:fine) {
+    body:not(.light) .annual-matrix td:not(.sticky) button[data-act="cell"]:hover,
+    body:not(.light) .annual-matrix td:not(.sticky) button[data-act="cycleStatus"]:hover {
+      background:#79412422;border-color:#79412455;
+    }
+  }
+}
