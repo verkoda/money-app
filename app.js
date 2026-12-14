@@ -1769,6 +1769,7 @@ function pushKey(s){
 async function openPushSettings(){
   if(busy||failed)return;
   busy=true;
+  pushRegistration=null;pushSubscription=null;
   try{
     pushState=await api("notifications");
     if(!pushState.available)throw Error("Core push transport needs to be configured first.");
@@ -1795,7 +1796,13 @@ async function openPushSettings(){
     form.querySelector("#push-draft").style.display="grid";
     form.querySelector("#push-draft").style.gap="10px";
     form.querySelector('button[type="submit"]').textContent=enabled?"Save":"Enable";
-  }catch(e){alert(e.message);if(db&&tab==="settings")render();}
+  }catch(e){
+    // Revoking browser permission must not strand an enabled server record.
+    if(pushDevice()){
+      modal("Notifications",'<p class="muted">'+esc(e.message)+'</p><button type="button" class="danger" data-act="pushDisable">Disable on this device</button>',()=>{},"Server registration exists",true);
+      form.querySelector('button[type="submit"]').disabled=true;
+    }else{alert(e.message);if(db&&tab==="settings")render();}
+  }
   finally{busy=false;}
 }
 async function submitPush(){
@@ -1805,7 +1812,6 @@ async function submitPush(){
   busy=true;
   try{
     // The subscribe call must occur directly in the user's submit gesture.
-    const d=pushDevice();
     if(!pushSubscription){
       pushSubscription=await pushRegistration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushKey(pushState.publicKey)});
     }
