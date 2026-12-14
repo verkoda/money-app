@@ -1287,3 +1287,99 @@ dt {
    }
  }
 }
+
+/* v0.0.23 — Precision & Polish. No bottom navigation changes. */
+@media screen {
+  /* Position in the visible viewport, independently of Safari keyboard occlusion. */
+  #editor.viewport-fit[open]{
+    position:fixed;inset:auto;
+    top:var(--editor-y);left:var(--editor-x);
+    translate:-50% -50%;margin:0;
+    width:var(--editor-width);max-width:none;min-width:0;
+    max-height:var(--editor-height);overflow:auto;
+    overscroll-behavior:contain;
+  }
+  #editor.viewport-fit.structured-editor[open]{overflow:hidden}
+  #editor.viewport-fit.structured-editor form{
+    display:flex;flex-direction:column;gap:10px;min-height:0;
+    max-height:calc(var(--editor-height) - 38px);overflow:hidden;
+  }
+  #editor .editor-heading,#editor .editor-actions{flex:none}
+  #editor.viewport-fit.structured-editor .editor-fields{
+    flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;
+    display:flex;flex-direction:column;gap:10px;padding:3px 3px 5px;
+  }
+  #editor .editor-fields>*{flex:none}
+  #editor .editor-actions{margin:0;padding-top:10px}
+  #editor .editor-actions button{min-height:44px}
+  #editor .editor-heading h2{margin:0;overflow-wrap:anywhere}
+  #editor .editor-meta{margin-top:3px}
+  #editor .editor-pair{gap:9px}
+  #editor input:not([type="checkbox"]),#editor select,#editor textarea{font-size:16px;min-height:44px}
+  #editor label{gap:4px}
+  #editor .editor-amount input{font-size:29px;min-height:52px}
+  #editor .editor-status{font-size:12px}
+  #editor .editor-date-hint{font-size:11px;padding-bottom:6px}
+  #editor .editor-secondary{min-height:44px}
+  #editor label.check[hidden]{display:none!important}
+  /* Native checkboxes keep their accessible checked state and FormData behavior. */
+  #editor label.check{min-height:44px;gap:10px;justify-content:space-between;cursor:pointer}
+  body:not(.light) #editor label.check input[type="checkbox"]{
+    -webkit-appearance:none;appearance:none;position:relative;
+    width:44px;height:26px;min-width:44px;margin:0;padding:0;
+    order:1;flex:none;border:1px solid #79412499;border-radius:999px;
+    background:#0A0605;box-shadow:inset 0 2px 4px #0008;
+    transition:background-color 160ms ease,border-color 160ms ease;
+  }
+  body:not(.light) #editor label.check input[type="checkbox"]::before{
+    content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;
+    background:linear-gradient(145deg,#C4A693,#794124 55%,#483D36);
+    box-shadow:0 1px 3px #0009;transition:transform 160ms var(--copper-ease);
+  }
+  body:not(.light) #editor label.check input[type="checkbox"]:checked{
+    background:linear-gradient(160deg,#A86F50,#794124 44%,#57260E);
+    border-color:#D6A17C;
+  }
+  body:not(.light) #editor label.check input[type="checkbox"]:checked::before{
+    transform:translateX(18px);background:linear-gradient(145deg,#FFFBF3,#FFCE9E 48%,#AB806B);
+  }
+  #editor label.check input:disabled{opacity:.45;cursor:default}
+  @media(forced-colors:active){
+    body:not(.light) #editor label.check input[type="checkbox"]{-webkit-appearance:auto;appearance:auto;width:22px;height:22px;min-width:22px}
+    body:not(.light) #editor label.check input[type="checkbox"]::before{content:none}
+  }
+  /* Isolate the historical scroller and paint frozen cells fully opaque. */
+  .history-scroll{isolation:isolate;position:relative;overflow:auto}
+  .history-matrix{border-collapse:separate;border-spacing:0}
+  .history-matrix td:not(.sticky){position:relative;z-index:0}
+  .history-matrix th:not(.sticky){z-index:2}
+  .history-matrix td.sticky{z-index:4;left:0;background:var(--panel);background-clip:border-box;box-shadow:2px 0 0 var(--line),5px 0 8px #0003}
+  .history-matrix th.sticky{z-index:5;left:0;top:0;background:var(--raised);background-clip:border-box;box-shadow:2px 0 0 var(--line)}
+  body:not(.light) .history-matrix td.sticky{background:#190B02}
+  body:not(.light) .history-matrix th.sticky{background:#27180F}
+  /* Concentrated specular highlights instead of stronger ambient glow. */
+  body:not(.light) .ledger-metrics{
+    border-top-color:#D6A17CD9;border-left-color:#AB806BB3;
+    box-shadow:inset 0 1px 0 #FFCE9E36,0 10px 28px #0006;
+  }
+  body:not(.light) .ledger .line{border-top-color:#AB806B88}
+  body:not(.light) #editor{
+    border-top-color:#D6A17CE0;border-left-color:#AB806BAA;
+    background:radial-gradient(ellipse at 6% 0%,#483D3650,transparent 55%),linear-gradient(155deg,#27180F,#0A0605 58%);
+  }
+  body:not(.light) #editor button.primary,body:not(.light) main button.primary{
+    background:linear-gradient(174deg,#D6A17C 0%,#A86F50 8%,#794124 25%,#57260E 50%,#3D1C09 77%,#794124 100%) padding-box,
+      linear-gradient(145deg,#FFCE9E,#AB806B 25%,#57260E 68%,#D6A17C) border-box;
+    box-shadow:inset 0 1px 0 #FFCE9E66,0 3px 10px #0006;
+  }
+  @media(max-width:650px){
+    #editor{padding:14px}
+    #editor.viewport-fit.structured-editor form{max-height:calc(var(--editor-height) - 30px)}
+    #editor .editor-heading h2{font-size:21px}
+    #editor .editor-fields{gap:9px}
+  }
+  @media(prefers-reduced-motion:reduce){
+    body:not(.light) #editor label.check input[type="checkbox"],
+    body:not(.light) #editor label.check input[type="checkbox"]::before{transition:none}
+  }
+}
