@@ -133,7 +133,7 @@ def due_events(ledger, now, prefs):
             n=len(bills)
             body=f"{n} automatic payment"+("s are" if n!=1 else " is")+" scheduled today. Verify funds and clearance."
             if prefs["details"]:
-                items=[name[:72]+(" · "+f"\${amount/100:,.2f}" if amount is not None else " · amount unknown") for name,amount in bills[:5]]
+                items=[name[:72]+(" · "+f"${amount/100:,.2f}" if amount is not None else " · amount unknown") for name,amount in bills[:5]]
                 body="; ".join(items)+ (f"; +{n-5} more" if n>5 else "")+". Verify funds and clearance."
             yield "auto:"+stamp,payload("Autodrafts scheduled today",body,"auto-"+stamp)
     if prefs["debt"] and date.day==prefs["day"] and 9<=now.hour<13:

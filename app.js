@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.28",
+const VERSION = "0.0.29",
   MONTHS = [
     "January",
     "February",
@@ -1427,7 +1427,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.28//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.29//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
@@ -1625,6 +1625,9 @@ document.addEventListener("click", (ev) => {
     case "trendMonth":
       if(Number.isInteger(m)&&m>=0&&m<12){trendMonth=m;render();document.querySelector('[data-act="trendMonth"][data-m="'+m+'"]')?.focus({preventScroll:true});}
       break;
+    case "pushSettings":openPushSettings();break;
+    case "pushTest":testPush();break;
+    case "pushDisable":disablePush();break;
     case "planNew":openPlanEditor();break;
     case "planCopy":openPlanEditor(debtPlans.find(p=>p.id===id));break;
     case "planSelect":selectedPlanId=id;planPage=0;planScheduleOpen=false;planScheduleMode="live";render();break;
@@ -1745,6 +1748,95 @@ function patterns(selectedYear=year) {
     "</tbody></table></div>"
   );
 }
+
+// Notifications: one subscription and independent preferences per installed device.
+// No automatic permission prompts and no financial data in browser caches.
+let pushState=null,pushRegistration=null,pushSubscription=null;
+function pushId(){
+  let id=localStorage.getItem("reserve.push.device");
+  if(!id){id=crypto.randomUUID();localStorage.setItem("reserve.push.device",id);}
+  return id;
+}
+function pushDevice(){return pushState?.devices.find(d=>d.id===localStorage.getItem("reserve.push.device"));}
+function pushPanel(){
+  const d=pushDevice(),message=pushState&&!pushState.available?"Core push transport is not configured.":d?"Reminders enabled for this installation.":"Configure this device to receive reminders.";
+  return '<section class="panel"><h2>Notifications</h2><p class="muted">'+esc(message)+'</p><button type="button" data-act="pushSettings">Notification settings</button></section>';
+}
+function pushKey(s){
+  const b=atob(s.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-s.length%4)%4));
+  return Uint8Array.from(b,c=>c.charCodeAt(0));
+}
+async function openPushSettings(){
+  if(busy||failed)return;
+  busy=true;
+  try{
+    pushState=await api("notifications");
+    if(!pushState.available)throw Error("Core push transport needs to be configured first.");
+    if(!isSecureContext||!("serviceWorker" in navigator)||!("PushManager" in window)||!("Notification" in window))throw Error("Open RESERVE as an installed Home Screen web app with Tailscale connected.");
+    if(!matchMedia("(display-mode: standalone)").matches&&navigator.standalone!==true)throw Error("Open RESERVE from its Home Screen icon, not a browser tab.");
+    if(Notification.permission==="denied")throw Error("Notifications are blocked. Check iOS Settings → Notifications → RESERVE.");
+    pushId();
+    await navigator.serviceWorker.register("/sw.js",{scope:"/",updateViaCache:"none"});
+    pushRegistration=await navigator.serviceWorker.ready;
+    pushSubscription=await pushRegistration.pushManager.getSubscription();
+    const d=pushDevice(),p=d?.prefs||pushState.defaults,enabled=!!d&&!!pushSubscription;
+    const check=(name,label)=>'<label class="check"><input type="checkbox" name="'+name+'"'+(p[name]?' checked':'')+'> '+label+'</label>';
+    const hours=Object.fromEntries(Array.from({length:7},(_,i)=>[i+5,(i+5)+" AM"]));
+    const days=Object.fromEntries(Array.from({length:28},(_,i)=>[i+1,String(i+1)]));
+    modal("Notifications",
+      '<div id="push-draft">'+check("auto","Autodraft reminders")+
+      '<label>Autodraft delivery time<select name="hour">'+opts(hours,p.hour)+'</select></label>'+
+      check("debt","Monthly debt review")+
+      '<label>Review day of month · 9 AM<select name="day">'+opts(days,p.day)+'</select></label>'+
+      check("details","Show bill names and amounts")+
+      '<small>Central time. Financial details may be visible on the Lock Screen. Reminders never confirm bank transactions.</small>'+
+      (enabled?'<p class="muted">Last send: '+esc(d.lastResult||"Not tested")+'</p><button type="button" data-act="pushTest">Send test notification</button><button type="button" class="danger" data-act="pushDisable">Disable on this device</button>':'<small>Saving will ask iOS to allow notifications. You can turn them off anytime.</small>')+
+      '</div>',()=>{},"This device · opt-in only",true);
+    form.querySelector("#push-draft").style.display="grid";
+    form.querySelector("#push-draft").style.gap="10px";
+    form.querySelector('button[type="submit"]').textContent=enabled?"Save":"Enable";
+  }catch(e){alert(e.message);if(db&&tab==="settings")render();}
+  finally{busy=false;}
+}
+async function submitPush(){
+  if(busy||!pushState?.available||!pushRegistration)return;
+  const f=new FormData(form);
+  const prefs={auto:f.has("auto"),debt:f.has("debt"),details:f.has("details"),hour:Number(f.get("hour")),day:Number(f.get("day"))};
+  busy=true;
+  try{
+    // The subscribe call must occur directly in the user's submit gesture.
+    const d=pushDevice();
+    if(!pushSubscription){
+      pushSubscription=await pushRegistration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushKey(pushState.publicKey)});
+    }
+    // Re-register existing subscriptions too, so a lost server record can be repaired.
+    pushState=await api("notifications",{action:"enable",id:pushId(),subscription:pushSubscription.toJSON(),prefs});
+    dirty=false;dialog.close();render();notice("Notification preferences saved.");
+  }catch(e){alert("Could not enable notifications: "+e.message);}
+  finally{busy=false;}
+}
+async function testPush(){
+  if(busy||!pushDevice())return;
+  busy=true;
+  try{
+    pushState=await api("notifications",{action:"test",id:pushId()});
+    const result=pushState.testResult;
+    alert(result==="accepted"?"Push service accepted the test. Check Notification Center; receipt is not yet confirmed.":result==="expired"?"Subscription expired. Enable notifications again.":"Test not accepted. Check Core configuration.");
+    if(result==="expired"){dirty=false;dialog.close();render();}
+  }catch(e){alert(e.message);}
+  finally{busy=false;}
+}
+async function disablePush(){
+  if(busy||!confirm("Stop RESERVE reminders on this device?"))return;
+  busy=true;
+  try{
+    pushState=await api("notifications",{action:"disable",id:pushId()});
+    try{await pushSubscription?.unsubscribe();}catch(_){}
+    pushSubscription=null;dirty=false;dialog.close();render();notice("Reminders disabled on this device.");
+  }catch(e){alert(e.message);}
+  finally{busy=false;}
+}
+
 function settings() {
   const date = (s) => (s ? new Date(s).toLocaleString() : "None verified"),
     fresh = (s) => s && Date.now() - Date.parse(s) < 150000;
@@ -1773,7 +1865,7 @@ function settings() {
     ],
   ];
   return (
-    '<h1>Settings</h1><div class="panel"><h2>Data & recovery</h2><div class="toolbar"><button data-act="import" class="primary">Preview import</button><a href="/template.csv" download>CSV template</a><a href="/ledger.csv" download>Ledger CSV</a><button data-act="export">Export JSON</button><button data-act="exportPlans">Export debt plans</button></div><p class="muted">Ledger JSON excludes separately saved debt plans. The debt-plan export is a read-only reference; full SQLite backups restore both. Files contain private financial data.</p></div><div class="panel"><h2>System</h2><dl>' +
+    '<h1>Settings</h1>'+pushPanel()+'<div class="panel"><h2>Data & recovery</h2><div class="toolbar"><button data-act="import" class="primary">Preview import</button><a href="/template.csv" download>CSV template</a><a href="/ledger.csv" download>Ledger CSV</a><button data-act="export">Export JSON</button><button data-act="exportPlans">Export debt plans</button></div><p class="muted">Ledger JSON excludes separately saved debt plans. The debt-plan export is a read-only reference; full SQLite backups restore both. Files contain private financial data.</p></div><div class="panel"><h2>System</h2><dl>' +
     info.map(([k, v]) => "<dt>" + k + "</dt><dd>" + esc(v) + "</dd>").join("") +
     "</dl></div><small>RESERVE · Dakoda Baker</small>"
   );
@@ -1951,6 +2043,7 @@ form.addEventListener("input", () => (dirty = true));
 form.addEventListener("submit", (e) => {
   e.preventDefault();
   if (busy) return;
+  if(form.querySelector("#push-draft")){submitPush();return;}
   if(form.querySelector("#plan-draft")){submitPlan();return;}
   try {
     onSubmit(new FormData(form));

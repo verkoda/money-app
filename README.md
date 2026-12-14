@@ -69,3 +69,6 @@ Saved scenarios snapshot selected debt account IDs, recorded balances, payments 
 
 ## Historical insights (0.0.26)
 Trends provides read-only monthly charts and year comparison, using recorded non-forecast ledger amounts. Missing values stay missing; explicit zero is recorded. Incomplete months are flagged, and year differences compare matched recorded months only. Individual lines match exact name and kind across years; duplicate matching rows aggregate. Original tables remain available. No schema or server changes.
+
+## Web Push candidate (0.0.29)
+See docs/WEB_PUSH.md for administrator provisioning and acceptance. Optional pywebpush transport, stable private VAPID key and contact subject are required before opt-in. No new public service or financial record writes.

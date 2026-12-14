@@ -242,6 +242,11 @@ class Core(unittest.TestCase):
 
         h = {"Tailscale-User-Login": "test"}
         self.assertEqual(get("/api/state")[0], 403)
+        self.assertEqual(get("/api/notifications")[0], 403)
+        self.assertEqual(get("/sw.js")[0], 403)
+        self.assertEqual(get("/sw.js", **h)[0], 200)
+        self.assertEqual(get("/api/notifications", **h)[0], 200)
+        self.assertEqual(get("/api/notifications", "POST", Origin="https://evil", **h)[0], 403)
         status, state = get("/api/state", **h)
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(state)["plans"], [])
@@ -349,6 +354,64 @@ class Core(unittest.TestCase):
         overflow = generate(self.d, int(self.y), 11)
         self.assertTrue(overflow.startswith(b"%PDF"))
         self.assertIn(b"/Author (RESERVE)", overflow)
+
+    def test_notification_rules_and_deduplication(self):
+        from notifications import due_autodrafts, due_events, DEFAULTS, CENTRAL, deliver, settings
+        day = dt.date(2027, 1, 15)
+        rows = []
+        for name, method, status, amount, include, renewal, due in (
+            ("A", "auto", "unmarked", 1299, True, None, 15),
+            ("B", "auto", "forecast", None, True, 0, 15),
+            ("Cleared", "auto", "cleared", 100, True, None, 15),
+            ("Manual", "manual", "unmarked", 100, True, None, 15),
+            ("Detail", "auto", "unmarked", 100, False, None, 15),
+            ("Zero", "auto", "unmarked", 0, True, None, 15),
+            ("Other month", "auto", "unmarked", 100, True, 1, 15),
+            ("Tomorrow", "auto", "unmarked", 100, True, None, 16),
+        ):
+            r = row(name)
+            r.update(method=method, include=include, annualMonth=renewal)
+            r["months"][0].update(date=due, status=status, amount=amount)
+            rows.append(r)
+        ledger = {"years": {"2027": {"rows": rows}}, "debts": []}
+        self.assertEqual(due_autodrafts(ledger, day), [("A",1299),("B",None)])
+        now = dt.datetime(2027,1,15,7,tzinfo=CENTRAL)
+        p = {**DEFAULTS, "day":15}
+        events = list(due_events(ledger, now, p))
+        self.assertEqual(len(events),1)
+        self.assertNotIn("12.99",events[0][1]["body"])
+        details = list(due_events(ledger,now,{**p,"details":True}))[0][1]["body"]
+        self.assertIn("$12.99",details)
+        self.assertIn("amount unknown",details)
+        self.assertEqual(len(list(due_events(ledger,now.replace(hour=9),p))),2)
+        self.assertEqual(list(due_events(ledger,now.replace(hour=15),p)),[])
+        self.assertEqual(list(due_events(ledger,now,{**p,"auto":False})),[])
+        with self.assertRaises(ValueError):
+            settings({**p,"hour":True})
+        sub={"endpoint":"https://web.push.apple.com/example","keys":{}}
+        ident="a"*36
+        self.db.execute("insert into push_devices(id,endpoint,subscription,prefs) values(?,?,?,?)",(ident,sub["endpoint"],json.dumps(sub),json.dumps(p)))
+        calls=[]
+        def fake(sub, message, conf, ttl):
+            calls.append(message)
+            return "accepted"
+        before=read(self.db)
+        self.assertEqual(deliver(self.db,ident,sub,*events[0],{},fake),"accepted")
+        self.assertEqual(deliver(self.db,ident,sub,*events[0],{},fake),"duplicate")
+        self.assertEqual(len(calls),1)
+        self.assertEqual(read(self.db),before)
+
+    def test_notification_endpoint_validation(self):
+        from notifications import subscription
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.hazmat.primitives import serialization
+        public=ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(serialization.Encoding.X962,serialization.PublicFormat.UncompressedPoint)
+        enc=lambda b:base64.urlsafe_b64encode(b).decode().rstrip("=")
+        sub={"endpoint":"https://web.push.apple.com/example","keys":{"p256dh":enc(public),"auth":enc(b"x"*16)}}
+        self.assertEqual(subscription(sub),sub)
+        for endpoint in ("http://web.push.apple.com/a","https://web.push.apple.com.evil.test/a","https://web.push.apple.com@127.0.0.1/a","https://web.push.apple.com:444/a","https://127.0.0.1/a"):
+            with self.assertRaises(ValueError):
+                subscription({**sub,"endpoint":endpoint})
 
     def test_busy(self):
         for i in range(50):
