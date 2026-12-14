@@ -63,3 +63,6 @@ Monthly notes are collapsed by default in the amount editor; a saved-note indica
 Line-item settings no longer display or edit line-level notes. Existing stored notes and CSV/JSON compatibility are retained; collapsible monthly notes remain available.
 
 All numeric form fields request the native mobile keypad via inputmode: decimal for fractional amounts and APR, numeric for whole-number dates and years. Existing explicit keypad hints, native number validation, and desktop keyboard entry remain unchanged.
+
+## Debt resolution (0.0.25)
+Saved scenarios snapshot selected debt account IDs, recorded balances, payments and APRs in the additive `debt_plans` SQLite table. The existing ledger JSON and user_version remain compatible with older releases. Plans use the same revision guard as ledger writes; no bill payment or balance is automatically modified. Full SQLite backups include the plans. Ledger JSON does not; a separate reference JSON export is available (not an import format). Reforecast uses current recorded balances and next payment month. See DESIGN_SYSTEM.md for assumptions and limits.
