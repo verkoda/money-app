@@ -175,6 +175,8 @@ def migrate(path=DB):
             db.execute("insert into ledger values(1,0,?)", (json.dumps(d),))
             db.execute("pragma user_version=1")
         check(db.execute("pragma user_version").fetchone()[0] == 1, "Unknown schema")
+        # Additive table: keep user_version and old ledger JSON compatible with rollback.
+        db.execute("create table if not exists debt_plans(id text primary key,created text not null,body text not null check(json_valid(body)))")
         validate(read(db)[1])
     db.close()
 
