@@ -1,5 +1,5 @@
 """Opt-in Web Push transport and RESERVE rules. No ledger writes or cached pages."""
-import base64, calendar, datetime as dt, hashlib, json, os, re, time
+import base64, calendar, datetime as dt, hashlib, json, os, re, time, uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 from contextlib import closing
@@ -19,6 +19,11 @@ def init_notifications(db):
     db.execute("create table if not exists push_devices(id text primary key, endpoint text unique not null, subscription text not null, prefs text not null, last_result text, last_test integer not null default 0)")
     db.execute("create table if not exists push_delivery(device text not null, event text not null, created integer not null, result text not null, primary key(device,event))")
     db.execute("create table if not exists push_test_cooldown(digest text primary key, tested integer not null)")
+    # Additive, idempotent migration. Historical receipts do not need a claim ID;
+    # the service is stopped during migration and no old claim can still finish.
+    if "claim_id" not in {r[1] for r in db.execute("pragma table_info(push_delivery)")}:
+        db.execute("alter table push_delivery add column claim_id text")
+    db.execute("create index if not exists push_delivery_claim on push_delivery(claim_id)")
 
 
 def settings(body):
@@ -28,6 +33,18 @@ def settings(body):
     check(type(body["hour"]) is int and 5 <= body["hour"] <= 11, "Choose a morning hour")
     check(type(body["day"]) is int and 1 <= body["day"] <= 28, "Choose a review day (1–28)")
     return body
+
+
+def merge_settings(incoming, previous=None):
+    # Validate the supplied shape, then preserve omitted expansion flags only
+    # when the caller has established this is the same registration.
+    normalized=settings(incoming)
+    if previous is not None:
+        old=settings(previous)
+        for k in EXTRA_DEFAULTS:
+            if k not in incoming:
+                normalized[k]=old[k]
+    return normalized
 
 
 def device_id(value):
@@ -314,7 +331,8 @@ def deliver(db, ident, sub, event, message, conf, sender=None, ttl=3600, now=Non
                 return "disabled"
         elif not event.startswith("test:") or message is None:
             raise ValueError("Invalid notification event")
-        if not db.execute("insert or ignore into push_delivery values(?,?,?,?)",(ident,event,now,"claimed")).rowcount:
+        claim=uuid.uuid4().hex
+        if not db.execute("insert or ignore into push_delivery(device,event,created,result,claim_id) values(?,?,?,?,?)",(ident,event,now,"claimed",claim)).rowcount:
             return "duplicate"
     try:
         result=(sender or send_push)(sub,message,conf,ttl)
@@ -324,12 +342,15 @@ def deliver(db, ident, sub, event, message, conf, sender=None, ttl=3600, now=Non
         result="failed"
     with db:
         db.execute("begin immediate")
-        db.execute("update push_delivery set result=? where device=? and event=?",(result,ident,event))
-        # An in-flight response must never change or delete a newer subscription,
-        # even when a provider reuses the endpoint with different encryption keys.
-        db.execute("update push_devices set last_result=? where id=? and subscription=?",(result,ident,raw))
+        # Copies created by identity transfer share the original claim ID.
+        # A colliding receipt for a different claim is never finalized here.
+        db.execute("update push_delivery set result=? where claim_id=? and result='claimed'",(result,claim))
+        # Only the still-current, exact subscription with a matching receipt
+        # may receive diagnostics or be removed after expiry.
         if result=="expired":
-            db.execute("delete from push_devices where id=? and subscription=?",(ident,raw))
+            db.execute("delete from push_devices where endpoint=? and subscription=? and id in (select device from push_delivery where claim_id=?)",(sub["endpoint"],raw,claim))
+        else:
+            db.execute("update push_devices set last_result=? where endpoint=? and subscription=? and id in (select device from push_delivery where claim_id=?)",(result,sub["endpoint"],raw,claim))
     return result
 
 
@@ -370,14 +391,16 @@ def change(db, body):
     check(conf is not None,"Push transport not configured on Core")
     if action=="enable":
         sub=subscription(body.get("subscription"))
-        prefs=settings(body.get("prefs"))
+        incoming=body.get("prefs")
+        settings(incoming)
         endpoint=sub["endpoint"]
         raw=json.dumps(sub)
         with db:
             db.execute("begin immediate")
             prune_cooldowns(db,now)
             source=db.execute("select id,last_test from push_devices where endpoint=?",(endpoint,)).fetchone()
-            target=db.execute("select endpoint,last_test,subscription from push_devices where id=?",(ident,)).fetchone()
+            target=db.execute("select endpoint,last_test,subscription,prefs from push_devices where id=?",(ident,)).fetchone()
+            prefs=merge_settings(incoming,json.loads(target[3]) if target and json.loads(target[2])==sub else None)
             last=recent_test(db,ident,endpoint,max(source[1] if source else 0,target[1] if target else 0))
             if source:
                 last=max(last,recent_test(db,source[0],endpoint,source[1]))
@@ -386,14 +409,20 @@ def change(db, body):
             if source and source[0]!=ident:
                 db.execute("delete from push_devices where id=?",(source[0],))
                 # Union receipts rather than replacing either device's history.
-                db.execute("insert or ignore into push_delivery select ?,event,created,result from push_delivery where device=?",(ident,source[0]))
+                db.execute("insert or ignore into push_delivery(device,event,created,result,claim_id) select ?,event,created,result,claim_id from push_delivery where device=?",(ident,source[0]))
             check(target or db.execute("select count(*) from push_devices").fetchone()[0]<MAX_DEVICES,"Device limit reached")
             db.execute("insert into push_devices(id,endpoint,subscription,prefs,last_test) values(?,?,?,?,?) on conflict(id) do update set endpoint=excluded.endpoint,subscription=excluded.subscription,prefs=excluded.prefs,last_test=excluded.last_test,last_result=case when push_devices.subscription=excluded.subscription then push_devices.last_result else null end",(ident,endpoint,raw,json.dumps(prefs),last))
             if now-last<TEST_COOLDOWN:
                 remember_test(db,ident,endpoint,last)
     elif action=="prefs":
-        prefs=settings(body.get("prefs"))
-        check(db.execute("update push_devices set prefs=? where id=?",(json.dumps(prefs),ident)).rowcount==1,"Enable this device first")
+        incoming=body.get("prefs")
+        settings(incoming)
+        with db:
+            db.execute("begin immediate")
+            current=db.execute("select prefs from push_devices where id=?",(ident,)).fetchone()
+            check(current is not None,"Enable this device first")
+            prefs=merge_settings(incoming,json.loads(current[0]))
+            db.execute("update push_devices set prefs=? where id=?",(json.dumps(prefs),ident))
     elif action=="test":
         with db:
             db.execute("begin immediate")
