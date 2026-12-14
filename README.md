@@ -59,3 +59,5 @@ Save feedback uses a fixed-size header indicator (saving, saved for two seconds,
 The monthly amount editor shows Amount already paid only for Partially paid entries. Saving other statuses preserves any stored paid amount; select Partially paid to edit or clear it.
 
 Monthly notes are collapsed by default in the amount editor; a saved-note indicator appears when a note exists. Existing notes are preserved unless edited or deliberately cleared.
+
+Line-item settings no longer display or edit line-level notes. Existing stored notes and CSV/JSON compatibility are retained; collapsible monthly notes remain available.

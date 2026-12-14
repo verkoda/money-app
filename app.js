@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.16",
+const VERSION = "0.0.17",
   MONTHS = [
     "January",
     "February",
@@ -954,9 +954,6 @@ function rowEdit(kind, id) {
           (r?.debt ? "checked" : "") +
           "> Count in Total Debt payments</label>"
         : "") +
-      '<label>Line item notes<textarea name="notes">' +
-      esc(r?.notes || "") +
-      "</textarea></label>" +
       (!r
         ? fld(
             "amount",
@@ -986,7 +983,6 @@ function rowEdit(kind, id) {
         name: f.get("name").trim(),
         day: k==="income"?num(f.get("day")):null,
         annualMonth: a,
-        notes: f.get("notes"),
         method: f.get("method") || "manual",
         include: k === "income" || f.has("include"),
         debt: f.has("debt"),
@@ -1107,7 +1103,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.16//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.17//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
