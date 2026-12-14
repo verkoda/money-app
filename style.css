@@ -962,13 +962,6 @@ dt {
   body:not(.light) nav{background:linear-gradient(155deg,#27180F,#190B02 65%);border-top:1px solid #79412488;box-shadow:0 -8px 24px #0005;gap:4px;padding-top:7px}
   body:not(.light) nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--muted);border:1px solid transparent;border-radius:13px;min-height:52px;padding:5px 2px}
   body:not(.light) nav button.active{color:var(--highlight);border-color:#79412499;background:linear-gradient(155deg,#79412488,#3D1C09)}
-  body:not(.light) nav button::before{content:"";width:21px;height:21px;background:currentColor;-webkit-mask:var(--nav-icon) center/contain no-repeat;mask:var(--nav-icon) center/contain no-repeat}
-  body:not(.light) nav button[data-id="ledger"]::before{--nav-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%225%22%20y%3D%223%22%20width%3D%2214%22%20height%3D%2218%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M8%208h8M8%2012h8M8%2016h5%22%2F%3E%3C%2Fsvg%3E")}
-  body:not(.light) nav button[data-id="annual"]::before{--nav-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%223%22%20y%3D%224%22%20width%3D%2218%22%20height%3D%2216%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M3%209h18M9%209v11M15%209v11M3%2014h18%22%2F%3E%3C%2Fsvg%3E")}
-  body:not(.light) nav button[data-id="calendar"]::before{--nav-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%223%22%20y%3D%225%22%20width%3D%2218%22%20height%3D%2216%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M7%203v4m10-4v4M3%2010h18M8%2014h2m4%200h2m-8%203h2%22%2F%3E%3C%2Fsvg%3E")}
-  body:not(.light) nav button[data-id="debt"]::before{--nav-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%223%22%20y%3D%225%22%20width%3D%2218%22%20height%3D%2214%22%20rx%3D%223%22%2F%3E%3Cpath%20d%3D%22M3%2010h18M7%2015h4%22%2F%3E%3C%2Fsvg%3E")}
-  body:not(.light) nav button[data-id="trends"]::before{--nav-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%2020V12m5%208V7m5%2013v-5m5%205V4%22%2F%3E%3C%2Fsvg%3E")}
-  body:not(.light) nav button[data-id="settings"]::before{--nav-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%223%22%2F%3E%3Cpath%20d%3D%22M12%202v3m0%2014v3M2%2012h3m14%200h3M5%205l2%202m10%2010%202%202M5%2019l2-2M17%207l2-2%22%2F%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%228%22%2F%3E%3C%2Fsvg%3E")}
   body:not(.light) #alert:not(:empty){bottom:calc(78px + env(safe-area-inset-bottom))}
   body:not(.light) #save-indicator[data-state="saved"]{color:var(--success-text)}
   @media(max-width:650px){
@@ -994,3 +987,103 @@ dt {
 }
 /* Debt is a subset of gross bills; on the legacy light appearance retain the original summary. */
 @media screen{body.light .ledger-debt-metric{display:none}}
+
+/* v0.0.20 — Copper Motion. Static materials; event-driven motion only. */
+@media screen {
+  .nav-rail{display:flex;align-items:stretch;justify-content:center;gap:inherit;width:100%;max-width:960px;position:relative}
+  .nav-rail button{min-width:0}
+  .nav-icon{display:none}
+  body:not(.light){
+    --copper-ease:cubic-bezier(.22,.75,.25,1);
+    --copper-edge:#79412466;
+    --copper-satin:linear-gradient(105deg,#57260E 0%,#794124 24%,#FFCE9E 49%,#C45525 72%,#794124 100%);
+    background-image:radial-gradient(ellipse at 8% 0%,#79412424 0%,transparent 32rem),linear-gradient(157deg,#27180F 0%,#190B02 38%,#0A0605 100%);
+    background-size:100% 100%;background-repeat:no-repeat;
+  }
+  body:not(.light) header{
+    background:linear-gradient(116deg,#27180FC9,#190B0299);
+    border-bottom-color:#79412455;
+  }
+  body:not(.light) .panel,body:not(.light) .metric{
+    background:linear-gradient(145deg,#27180FD9,#190B02E8);
+    border-color:var(--copper-edge);
+    box-shadow:inset 0 1px 0 #FFCE9E09,0 5px 18px #0002;
+  }
+  body:not(.light) .ledger{background:transparent;border:0;box-shadow:none}
+  body:not(.light) .ledger .line{
+    background:linear-gradient(105deg,#27180FE8,#190B02E8 78%);
+    border-color:#79412442;box-shadow:inset 0 1px 0 #FFCE9E09;
+  }
+  body:not(.light) .ledger .day{
+    background:linear-gradient(145deg,#79412444,#27180F 57%,#190B02);
+    border-color:#79412477;box-shadow:inset 0 1px 0 #FFCE9E14;
+  }
+  body:not(.light) .ledger-metrics{
+    background:linear-gradient(112deg,#3D1C0980,#27180FD9 40%,#190B02E8);
+    border-color:#79412488;box-shadow:inset 0 1px 0 #FFCE9E18,0 8px 24px #0003;
+  }
+  body:not(.light) .ledger-metrics .still-due{background:#190B02CC;box-shadow:none}
+  body:not(.light) .matrix .sticky{background:var(--surface)}
+  body:not(.light) .matrix th,body:not(.light) .matrix th.sticky,body:not(.light) .matrix .summary td{background:var(--surface-raised)}
+  body:not(.light) dialog{
+    background:linear-gradient(145deg,#27180F,#190B02 72%);
+    border-color:#794124AA;box-shadow:inset 0 1px 0 #FFCE9E19,0 24px 70px #0009;
+  }
+  body:not(.light) dialog::backdrop{background:#0A0605B8}
+  body:not(.light) button.active,body:not(.light) .primary{
+    background:linear-gradient(155deg,#794124 0%,#57260E 34%,#3D1C09 100%);
+    border-color:#AB806B;box-shadow:inset 0 1px 0 #FFCE9E55,inset 0 -1px 0 #0A060550;
+    color:var(--text-primary);
+  }
+  body:not(.light) button,body:not(.light) select{
+    transition:transform 110ms var(--copper-ease),color 160ms ease,border-color 160ms ease,background-color 160ms ease;
+  }
+  body:not(.light) button:active:not(:disabled){transform:scale(.98)}
+  body:not(.light) .ledger .line:hover{background:linear-gradient(105deg,#27180FE8,#190B02E8 78%);border-color:#79412442}
+  @media(hover:hover) and (pointer:fine){
+    body:not(.light) .ledger .line:hover{background:linear-gradient(105deg,#3D1C0999,#27180F 78%);border-color:#79412488}
+  }
+  body:not(.light) nav{
+    background:linear-gradient(150deg,#27180FFA,#190B02F7 72%);
+    border-top:1px solid #79412466;box-shadow:0 -8px 26px #0005;
+    padding-top:0;gap:0;
+  }
+  body:not(.light) .nav-rail{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;padding-top:6px;--nav-index:0}
+  body:not(.light) .nav-rail[data-active="annual"]{--nav-index:1}
+  body:not(.light) .nav-rail[data-active="calendar"]{--nav-index:2}
+  body:not(.light) .nav-rail[data-active="debt"]{--nav-index:3}
+  body:not(.light) .nav-rail[data-active="trends"]{--nav-index:4}
+  body:not(.light) .nav-rail[data-active="settings"]{--nav-index:5}
+  body:not(.light) .nav-rail::after{
+    content:"";position:absolute;top:0;left:0;width:calc(100% / 6);height:3px;
+    background:var(--copper-satin);border-radius:0 0 2px 2px;
+    transform:translateX(calc(var(--nav-index) * 100%)) scaleX(.72);
+    transition:transform 240ms var(--copper-ease);pointer-events:none;
+    box-shadow:0 1px 7px #C455254D;
+  }
+  body:not(.light) nav button,body:not(.light) nav button.active{
+    width:100%;max-width:none;min-height:52px;background:none;border:1px solid transparent;
+    box-shadow:none;border-radius:10px;color:var(--muted);
+  }
+  body:not(.light) nav button.active{color:var(--highlight)}
+  body:not(.light) nav button::before{content:none}
+  body:not(.light) .nav-icon{display:block;width:21px;height:21px;flex:none;transition:color 160ms ease}
+  body:not(.light) main[data-motion-direction="forward"]{--enter-x:8px}
+  body:not(.light) main[data-motion-direction="back"]{--enter-x:-8px}
+  body:not(.light) main[data-motion-direction="tab"]{--enter-x:0px}
+  body:not(.light) main[data-motion="a"]{animation:copper-enter-a 180ms var(--copper-ease)}
+  body:not(.light) main[data-motion="b"]{animation:copper-enter-b 180ms var(--copper-ease)}
+  @keyframes copper-enter-a{from{opacity:.72;transform:translate3d(var(--enter-x,0px),3px,0)}to{opacity:1;transform:none}}
+  @keyframes copper-enter-b{from{opacity:.72;transform:translate3d(var(--enter-x,0px),3px,0)}to{opacity:1;transform:none}}
+  body:not(.light) dialog[open]{animation:copper-dialog 220ms var(--copper-ease)}
+  @keyframes copper-dialog{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+  body:not(.light) .status-morph{animation:copper-status 160ms ease-out var(--status-motion-delay,0ms)}
+  @keyframes copper-status{
+    from{color:var(--status-from-color);background-color:var(--status-from-bg);border-color:var(--status-from-border)}
+  }
+  @media(prefers-reduced-motion:reduce){
+    body:not(.light) main[data-motion],body:not(.light) dialog[open],body:not(.light) .status-morph{animation:none!important}
+    body:not(.light) button,body:not(.light) select,body:not(.light) .nav-rail::after,body:not(.light) .nav-icon{transition:none!important}
+    body:not(.light) button:active:not(:disabled){transform:none}
+  }
+}
