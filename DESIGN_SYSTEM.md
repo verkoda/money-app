@@ -43,3 +43,10 @@ Approved palette: Espresso & Copper. Dark browns dominate, copper is a selective
 - Navigation: persistent six-tab rail, sliding top indicator (240 ms), inline SVG icons compatible with the existing CSP. Screen/month changes only: 180 ms fade/translation. Editor opening: 220 ms. Status morph: 160 ms. Button press: 110 ms.
 - Motion is CSS-driven, finite and event-triggered; honor reduced-motion preference. No continuous decorative animation, new polling, external packages, or animation libraries. Keep authoritative dollar values immediate; no simulated counting.
 - Existing light appearance and finance behavior remain. Pre-motion backup branch: `backup/pre-copper-motion` (v0.0.19).
+
+## Patina & Glass — v0.0.21
+The approved reduced-glow mockup is the visual acceptance reference: near-black shadows, sculptural copper seams, localized etched patina at the lower-right, directional smoked-glass reflections, restrained metallic rims, and floating navigation.
+- Static local `assets/patina-glass.svg`: abstract material artwork only, no financial data. No filters, scripts, embedded resources, animation, or runtime texture generation. The server allows this exact new SVG alongside existing assets.
+- Translucent CSS fills, asymmetric reflections, metallic rims, satin controls. No backdrop blur. Annual matrix stays opaque and dense; keep status semantics and legibility.
+- Preserve Copper Motion timings, reduced-motion support, exact palette tokens, existing logo, and financial logic. Light appearance remains unchanged. Floating navigation respects safe-area insets.
+- Rollback: `backup/pre-patina` (v0.0.20); restore code only, not financial data.
