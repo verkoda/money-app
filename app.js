@@ -754,8 +754,9 @@ function fitEditor(){
   const r=editorViewportRect(window.visualViewport,window.innerWidth,window.innerHeight);
   for(const [key,value] of Object.entries(r))dialog.style.setProperty("--editor-"+key,value+"px");
   dialog.classList.add("viewport-fit");
+  dialog.classList.toggle("short-editor-viewport",r.height<230);
   // Scroll only the inner field region; never pull the page behind the modal.
-  const active=document.activeElement,fields=form.querySelector(".editor-fields");
+  const active=document.activeElement,fields=dialog.classList.contains("short-editor-viewport")?dialog:form.querySelector(".editor-fields");
   if(fields&&active&&fields.contains(active)&&active.matches("input,textarea,select")){
     const a=active.getBoundingClientRect(),b=fields.getBoundingClientRect();
     if(a.bottom>b.bottom-4)fields.scrollTop+=a.bottom-b.bottom+8;
@@ -790,7 +791,7 @@ function releaseEditorFit(){
     dialog.removeEventListener("focusin",queueEditorFit);
     editorViewportBound=false;
   }
-  dialog.classList.remove("viewport-fit","structured-editor");
+  dialog.classList.remove("viewport-fit","structured-editor","short-editor-viewport");
   for(const key of ["x","y","width","height"])dialog.style.removeProperty("--editor-"+key);
 }
 dialog.addEventListener("close",releaseEditorFit);
