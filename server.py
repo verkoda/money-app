@@ -4,6 +4,7 @@ from contextlib import closing
 import base64, json, os, re, socket, shutil, mimetypes, datetime as dt, hashlib
 from core import connect, read, write, guard, check, Conflict, DB
 from transfer import preview, export
+from plans import list_plans, mutate_plan
 from calendar_pdf import generate
 
 ROOT = Path(__file__).resolve().parent
@@ -85,7 +86,8 @@ def mutate(db, path, body):
                 "insert into imports values(?,?,?)", (rev + 1, raw, json.dumps(report))
             )
         revision = write(db, rev, new)
-    return dict(revision=revision, data=new)
+        plans = list_plans(db)
+    return dict(revision=revision, data=new, plans=plans)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -142,6 +144,10 @@ class Handler(BaseHTTPRequestHandler):
             )
         with closing(connect(self.server.database)) as db:
             info = dict(commit=ROOT.name, version=VERSION)
+            if post and path == "/api/plan":
+                size = int(h["Content-Length"])
+                check(0 < size <= 32000, "Plan request too large")
+                return self.send(mutate_plan(db, json.loads(self.rfile.read(size))))
             if post and path in ("/api/save", "/api/import", "/api/preview"):
                 size = int(h["Content-Length"])
                 check(0 < size <= 16000000, "File too large")
@@ -163,13 +169,17 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 if health:
                     return self.send(info)
-                rev, d = read(db)
+                with db:
+                    db.execute("begin")
+                    rev, d = read(db)
+                    plans = list_plans(db) if path.endswith("state") else None
                 return self.send(
                     dict(
                         **info,
                         revision=rev,
                         system=system(),
-                        data=d if path.endswith("state") else None
+                        data=d if path.endswith("state") else None,
+                        plans=plans,
                     )
                 )
             if path in ("/ledger.csv", "/template.csv"):
