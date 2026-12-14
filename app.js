@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.35",
+const VERSION = "0.0.36",
   MONTHS = [
     "January",
     "February",
@@ -208,7 +208,9 @@ function metrics(t) {
     ]
       .map(
         (x) =>
-          '<div class="metric' + (x[0] === "After bill pay" ? " metric-hero" : x[0] === "Debt (in bills)" ? " ledger-debt-metric" : "") + '"><small>' +
+          '<div class="metric' + (x[0] === "After bill pay" ? " metric-hero" : x[0] === "Debt (in bills)" ? " ledger-debt-metric" : "") + '">' +
+          (x[0] === "Gross pay" || x[0] === "Gross bills" ? '<svg class="ivory-metric-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+(x[0] === "Gross pay" ? '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v5c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 10v5c0 1.7 3.6 3 8 3s8-1.3 8-3v-5M4 15v4c0 1.7 3.6 3 8 3s8-1.3 8-3v-4"/>' : '<path d="M5 3h14v18l-3-2-4 2-4-2-3 2V3zM8 7h8M8 11h8M8 15h5"/>')+'</svg>' : "") +
+          "<small>" +
           x[0] +
           "</small><strong>" +
           money(x[1]) +
@@ -905,7 +907,7 @@ function render({jumpToMonth=false,motion=""}={}) {
   cancelStatusHold();
   captureAnnualPosition();
   document.body.classList.toggle("light", theme === "light");
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f5e8d8" : "#0A0605");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#F3E5D0" : "#0A0605");
   renderNav();
   const app=$("#app");
   if(motion && theme==="dark" && !document.hidden){
@@ -1398,7 +1400,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.35//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.36//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
