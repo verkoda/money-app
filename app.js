@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.22",
+const VERSION = "0.0.23",
   MONTHS = [
     "January",
     "February",
@@ -558,7 +558,7 @@ function debt() {
 }
 function trends() {
   return (
-    '<h1>Historical averages</h1><div class="notice">Averages include months with recorded numeric values in the relevant category; forecasts are excluded. Open entries may still be unpaid.</div><div class="panel scroll"><table class="matrix"><thead><tr><th class="sticky">Year</th><th>Avg income</th><th>Avg bills</th><th>Avg after bills</th></tr></thead><tbody>' +
+    '<h1>Historical averages</h1><div class="notice">Averages include months with recorded numeric values in the relevant category; forecasts are excluded. Open entries may still be unpaid.</div><div class="panel scroll history-scroll"><table class="matrix history-matrix"><thead><tr><th class="sticky">Year</th><th>Avg income</th><th>Avg bills</th><th>Avg after bills</th></tr></thead><tbody>' +
     Object.keys(db.years)
       .sort()
       .reverse()
@@ -737,6 +737,64 @@ function render({jumpToMonth=false,motion=""}={}) {
 }
 const dialog = $("#editor"),
   form = $("#form");
+
+/* The native keyboard shrinks the visual viewport, not necessarily the layout
+   viewport. Fit the editor to the visible rectangle without changing page scroll. */
+function editorViewportRect(view, width, height){
+  const w=Math.max(1,view?.width || width);
+  const h=Math.max(1,view?.height || height);
+  const gap=Math.min(10,w/10,h/10);
+  return {x:(view?.offsetLeft || 0)+w/2,y:(view?.offsetTop || 0)+h/2,
+    width:Math.max(1,Math.min(480,w-gap*2)),height:Math.max(1,h-gap*2)};
+}
+let editorFrame=0,editorViewportBound=false;
+function fitEditor(){
+  editorFrame=0;
+  if(!dialog.open)return;
+  const r=editorViewportRect(window.visualViewport,window.innerWidth,window.innerHeight);
+  for(const [key,value] of Object.entries(r))dialog.style.setProperty("--editor-"+key,value+"px");
+  dialog.classList.add("viewport-fit");
+  // Scroll only the inner field region; never pull the page behind the modal.
+  const active=document.activeElement,fields=form.querySelector(".editor-fields");
+  if(fields&&active&&fields.contains(active)&&active.matches("input,textarea,select")){
+    const a=active.getBoundingClientRect(),b=fields.getBoundingClientRect();
+    if(a.bottom>b.bottom-4)fields.scrollTop+=a.bottom-b.bottom+8;
+    else if(a.top<b.top+4)fields.scrollTop-=b.top-a.top+8;
+  }
+}
+function queueEditorFit(){
+  if(dialog.open&&!editorFrame)editorFrame=requestAnimationFrame(fitEditor);
+}
+function openEditor(){
+  // Reset per-dialog layout, including custom non-form dialogs.
+  dialog.classList.toggle("structured-editor",!!form.querySelector(".editor-actions"));
+  dialog.showModal();
+  fitEditor();
+  if(!editorViewportBound){
+    window.visualViewport?.addEventListener("resize",queueEditorFit);
+    window.visualViewport?.addEventListener("scroll",queueEditorFit);
+    window.addEventListener("resize",queueEditorFit);
+    dialog.addEventListener("focusin",queueEditorFit);
+    editorViewportBound=true;
+  }
+  queueEditorFit();
+}
+function releaseEditorFit(){
+  if(dialog.open)return; // A close event can arrive after another editor opens.
+  if(editorFrame)cancelAnimationFrame(editorFrame);
+  editorFrame=0;
+  if(editorViewportBound){
+    window.visualViewport?.removeEventListener("resize",queueEditorFit);
+    window.visualViewport?.removeEventListener("scroll",queueEditorFit);
+    window.removeEventListener("resize",queueEditorFit);
+    dialog.removeEventListener("focusin",queueEditorFit);
+    editorViewportBound=false;
+  }
+  dialog.classList.remove("viewport-fit","structured-editor");
+  for(const key of ["x","y","width","height"])dialog.style.removeProperty("--editor-"+key);
+}
+dialog.addEventListener("close",releaseEditorFit);
+
 let onSubmit = null;
 function modal(title, body, fn, meta="") {
   onSubmit = fn;
@@ -745,7 +803,7 @@ function modal(title, body, fn, meta="") {
     (meta ? '<div class="editor-meta">'+esc(meta)+'</div>' : '') +
     '</div><div class="editor-fields">' + body +
     '</div><div class="toolbar editor-actions"><button type="button" data-act="close">Cancel</button><button class="primary" type="submit">Save</button></div>';
-  dialog.showModal();
+  openEditor();
 }
 function fld(name, label, value = "", type = "text", extra = "") {
   // Keep native number validation, but request the appropriate mobile keypad.
@@ -837,7 +895,7 @@ function fixMissingAmounts() {
   if(rows.length===1){openMissingAmount(rows[0].id);return;}
   onSubmit=null;
   form.innerHTML='<h2>Missing amounts · '+MONTHS[month]+' '+year+'</h2><p class="muted">Choose an entry to enter its amount.</p><div class="missing-list">'+rows.map(r=>'<button type="button" data-act="missingSelect" data-id="'+esc(r.id)+'"><span>'+esc(r.name)+'<small>'+ (r.kind==="income"?"Income":"Bill")+' · '+(dueDay(r,month)? "Day "+dueDay(r,month):"No date")+'</small></span><span aria-hidden="true">›</span></button>').join("")+'</div><button type="button" data-act="close">Back to ledger</button>';
-  dialog.showModal();
+  openEditor();
 }
 function cellEdit(id, m) {
   let r = records().find((x) => x.id === id),
@@ -849,7 +907,7 @@ function cellEdit(id, m) {
     '</div><div class="editor-status '+c.status+'"><span>Payment status</span><span class="editor-status-value"><span class="status-swatch" aria-hidden="true"></span>'+esc(STATES[c.status])+'</span></div>' +
     '<div class="editor-pair">' +
     fld("date",r.kind==="income"?"Pay day override":"Due day",(r.kind==="income"?c.date:dueDay(r,m)) ?? "","number",'min="1" max="31" placeholder="Optional"') +
-    (c.status==="partial" ? fld("paid","Already paid ($)",c.paid ?? "","number",'step="0.01" min="0" placeholder="Optional"') : '<small class="editor-date-hint">'+(r.kind==="income"?"Blank uses the recurring schedule.":"Day of month · blank if unknown.")+'</small>') +
+    (c.status==="partial" ? fld("paid","Already paid ($)",c.paid ?? "","number",'step="0.01" min="0" placeholder="Optional"') : '<small class="editor-date-hint">'+(r.kind==="income"?"Blank = recurring pay day.":"Day of month · optional.")+'</small>') +
     '</div><details class="cell-note"><summary>Note' +
     (c.note.trim() ? ' <span class="cell-note-present">· Saved</span>' : ' <span class="muted">· Optional</span>') +
     '</summary><label>Monthly note<textarea name="note" rows="3">'+esc(c.note)+'</textarea></label></details>' +
@@ -1034,27 +1092,27 @@ function debtEdit(id) {
   modal(
     d ? "Edit debt account" : "Add debt account",
     fld("name", "Account name", d?.name || "", "text", "required") +
-      fld(
+      '<div class="editor-amount">' + fld(
         "balance",
-        "Balance",
+        "Balance ($)",
         d?.balance ?? "",
         "number",
         'min="0" step=".01" required',
-      ) +
+      ) + '</div><div class="editor-pair">' +
       fld(
         "payment",
-        "Monthly payment",
+        "Monthly payment ($)",
         d?.payment ?? "",
         "number",
         'min="0" step=".01"',
       ) +
       fld(
         "limit",
-        "Credit limit (optional)",
+        "Credit limit ($)",
         d?.limit ?? "",
         "number",
         'min="0" step=".01"',
-      ) +
+      ) + '</div>' +
       fld(
         "apr",
         "APR % (optional)",
@@ -1133,7 +1191,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.22//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.23//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
@@ -1190,7 +1248,7 @@ function openStatusMenu(id,m){
   form.innerHTML='<h2>'+esc(r.name)+' · '+MONTHS[m]+'</h2><p class="muted">Choose payment status</p><div class="status-menu">'+
     STATUS_MENU.map(s=>'<button type="button" class="status-choice '+s+'" data-act="statusChoose" data-id="'+esc(id)+'" data-m="'+m+'" data-status="'+s+'"'+(s===c.status?' aria-current="true"':'')+'><span class="status-swatch"></span><span>'+esc(STATES[s])+'</span>'+(s===c.status?'<span class="status-current">Current ✓</span>':'')+'</button>').join("")+
     '</div><small>For a partial payment, enter the amount already paid in the amount editor.</small><button type="button" data-act="close">Cancel</button>';
-  dialog.showModal();
+  openEditor();
   return true;
 }
 function statusTarget(e){return e.target?.closest?.('button[data-act="cycleStatus"]');}
@@ -1397,7 +1455,7 @@ function patterns() {
     year +
     "</h2>" +
     monthNav() +
-    '<div class="panel scroll"><table class="matrix"><thead><tr><th class="sticky">Monthly bills</th>' +
+    '<div class="panel scroll history-scroll"><table class="matrix history-matrix"><thead><tr><th class="sticky">Monthly bills</th>' +
     MONTHS.map((m) => "<th>" + m.slice(0, 3) + "</th>").join("") +
     "</tr></thead><tbody>" +
     records()
@@ -1536,7 +1594,7 @@ async function prepareCalendarPDF() {
   const name="RESERVE-"+y+"-"+String(m).padStart(2,"0")+".pdf";
   onSubmit=null;
   form.innerHTML='<h2>Export calendar PDF</h2><p class="muted">'+MONTHS[m-1]+' '+y+' · Landscape Letter</p><div id="pdf-actions" class="pdf-actions"><p role="status">Preparing PDF…</p></div><button type="button" data-act="close">Done / Back to calendar</button>';
-  dialog.showModal();
+  openEditor();
   const panel=$("#pdf-actions");
   const stillOpen=()=>dialog.open&&form.contains(panel);
   try {
