@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.31",
+const VERSION = "0.0.32",
   MONTHS = [
     "January",
     "February",
@@ -1427,7 +1427,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.31//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.32//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
@@ -2045,7 +2045,7 @@ function notice(message, duration=0) {
     $("#alert").append(" ", b);
   }
 }
-async function api(path, body) {
+async function api(path, body, signal) {
   const opts = body
     ? {
         method: "POST",
@@ -2053,7 +2053,7 @@ async function api(path, body) {
         body: JSON.stringify({ ...body, revision }),
       }
     : {};
-  const res = await fetch("/api/" + path, { ...opts, cache: "no-store" }),
+  const res = await fetch("/api/" + path, { ...opts, cache: "no-store", signal }),
     value = await res.json();
   if (!res.ok)
     throw Error(value.error || "Access denied or service unavailable");
@@ -2226,14 +2226,53 @@ $("#import").onchange = async (e) => {
     busy = false;
   }
 };
+// Cold start: display the original branded shell until a full ledger has rendered.
+let startupComplete = false, startupRequest = false;
+function finishStartup(){
+  startupComplete = true;
+  const splash = $("#startup");
+  document.body.classList.remove("startup-active");
+  if(!splash)return;
+  splash.dataset.phase = "ready";
+  splash.setAttribute("aria-hidden","true");
+  if(matchMedia("(prefers-reduced-motion: reduce)").matches)splash.hidden=true;
+  else setTimeout(()=>{splash.hidden=true;},180);
+}
+function startupProblem(){
+  const splash=$("#startup");
+  if(!splash)return;
+  splash.dataset.phase="error";
+  $("#startup-message").textContent="Connection unavailable. Check Tailscale and try again.";
+  $("#startup-retry").hidden=false;
+}
+async function loadInitialState(manual=false){
+  if(startupComplete||startupRequest||document.hidden)return;
+  startupRequest=true;
+  const splash=$("#startup");
+  if(manual&&splash){
+    splash.dataset.phase="loading";
+    $("#startup-message").textContent="Opening ledger…";
+    $("#startup-retry").hidden=true;
+  }
+  const controller=new AbortController();
+  const deadline=setTimeout(()=>controller.abort(),10000);
+  try{
+    const value=await api("state",undefined,controller.signal);
+    install(value);
+    finishStartup();
+  }catch(e){
+    online=false;
+    startupProblem();
+  }finally{
+    clearTimeout(deadline);
+    startupRequest=false;
+  }
+}
+$("#startup-retry")?.addEventListener("click",()=>loadInitialState(true));
 async function sync() {
   if (busy || dialog.open || failed || document.hidden || annualGestureActive || statusHold) return;
+  if (!startupComplete) return loadInitialState();
   try {
-    if (!db) {
-      const value = await api("state");
-      if (!db) install(value);
-      return;
-    }
     const v = await api("version");
     if (busy || dialog.open || failed || annualGestureActive || statusHold) return;
     if (v.commit !== commit) {

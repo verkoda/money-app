@@ -72,3 +72,6 @@ Trends provides read-only monthly charts and year comparison, using recorded non
 
 ## Web Push candidate (0.0.29)
 See docs/WEB_PUSH.md for administrator provisioning and acceptance. Optional pywebpush transport, stable private VAPID key and contact subject are required before opt-in. No new public service or financial record writes.
+
+## Startup (0.0.32)
+The cold-start splash uses the original RESERVE icon, blackened-copper texture and existing palette. It fades after the initial ledger renders, with no artificial minimum display duration. The progress animation is indeterminate. Initial state requests are single-flight and time out after ten seconds; errors show a retry action while normal five-second polling continues. Reduced-motion preferences are honored. Warm resume does not replay the splash. No service-worker caching, database, authorization, or server changes. This is an in-page PWA startup screen, not a native iOS launch image.

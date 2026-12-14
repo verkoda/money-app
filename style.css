@@ -1624,3 +1624,41 @@ dt {
     }
   }
 }
+
+/* v0.0.32 — RESERVE cold-start shell. Same assets and palette as the ledger. */
+.startup[hidden],#startup-retry[hidden]{display:none!important}
+@media screen{
+  body.startup-active{overflow:hidden;background:#0A0605}
+  body.startup-active>header,body.startup-active>main,body.startup-active>nav,body.startup-active>#alert{visibility:hidden}
+  .startup{
+    position:fixed;inset:0;z-index:1000;isolation:isolate;display:grid;place-items:center;
+    overflow:auto;overscroll-behavior:contain;
+    padding:max(22px,env(safe-area-inset-top)) max(22px,env(safe-area-inset-right)) max(22px,env(safe-area-inset-bottom)) max(22px,env(safe-area-inset-left));
+    background:radial-gradient(ellipse at 50% 28%,#79412438,transparent 58%),linear-gradient(160deg,#0A060548,#0A0605C9),#0A0605 url("/assets/blackened-copper.png") center/cover no-repeat;
+    color:var(--text-primary);color-scheme:dark;opacity:1;transition:opacity 180ms ease-out;
+  }
+  .startup[data-phase="ready"]{opacity:0;pointer-events:none}
+  .startup-glass{
+    width:min(100%,400px);display:flex;flex-direction:column;align-items:center;text-align:center;
+    padding:clamp(24px,6vw,42px) 20px 32px;border:1px solid #79412477;border-top-color:#D6A17C80;
+    border-radius:26px;background:linear-gradient(150deg,#27180FB8,#190B027D 52%,#0A0605CF);
+    box-shadow:inset 0 1px 0 #FFCE9E24,0 24px 70px #0008;
+    -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  }
+  .startup-mark{display:block;width:clamp(94px,27vw,136px);height:auto;border-radius:23%;filter:drop-shadow(0 8px 18px #0008)}
+  .startup-wordmark{font-family:var(--heading,Manrope,system-ui,sans-serif);font-size:clamp(36px,10vw,51px);font-weight:700;letter-spacing:.10em;line-height:1.2;margin:18px 0 5px;color:var(--text-primary)}
+  .startup-eyebrow{font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--text-secondary)}
+  .startup-credit{width:100%;margin:30px 0 26px;padding-top:25px;border-top:1px solid #79412477}
+  .startup-motto{font-family:var(--heading,Manrope,system-ui,sans-serif);font-size:clamp(18px,5.3vw,25px);font-weight:750;letter-spacing:.035em;color:var(--highlight)}
+  .startup-byline{font-size:14px;margin-top:7px;color:var(--text-primary);font-weight:550}
+  .startup-progress{position:relative;width:64%;height:4px;overflow:hidden;border-radius:999px;background:#3D1C09;border:1px solid #79412455}
+  .startup-progress span{position:absolute;inset:0 auto 0 0;width:42%;border-radius:999px;background:var(--gradient-primary);animation:reserve-startup-sweep 1.2s ease-in-out infinite}
+  #startup-message{margin-top:12px;font-size:12px;color:var(--text-secondary);max-width:270px;line-height:1.5}
+  .startup[data-phase="error"] .startup-progress{visibility:hidden}
+  .startup[data-phase="error"] #startup-message{color:var(--highlight)}
+  #startup-retry{margin-top:15px;min-height:44px;min-width:120px;background:linear-gradient(155deg,#794124,#3D1C09);color:var(--text-primary);border:1px solid var(--bronze);border-radius:12px}
+  @keyframes reserve-startup-sweep{0%{transform:translateX(-100%)}100%{transform:translateX(240%)}}
+  @media(max-height:540px){.startup-glass{padding:18px}.startup-mark{width:78px}.startup-wordmark{font-size:34px;margin-top:8px}.startup-credit{margin:16px 0;padding-top:14px}}
+  @media(prefers-reduced-motion:reduce){.startup{transition:none}.startup-progress span{animation:none;left:29%}}
+}
+@media print{.startup{display:none!important}body.startup-active>header,body.startup-active>main,body.startup-active>nav{visibility:visible}}

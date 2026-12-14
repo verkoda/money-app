@@ -7,7 +7,7 @@
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
     <meta name="theme-color" content="#0A0605" />
-    <title>RESERVE · 0.0.31</title>
+    <title>RESERVE · 0.0.32</title>
     <link rel="stylesheet" href="/style.css" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/assets/icon-180.png" />
@@ -19,7 +19,22 @@
       content="black-translucent"
     />
   </head>
-  <body>
+  <body class="startup-active">
+    <section id="startup" class="startup no-print" aria-label="RESERVE startup" data-phase="loading">
+      <div class="startup-glass">
+        <img class="startup-mark" src="/assets/reserve-icon.svg" width="136" height="136" alt="" fetchpriority="high" />
+        <div class="startup-wordmark">reserve.</div>
+        <div class="startup-eyebrow">Household finance system</div>
+        <div class="startup-credit">
+          <div class="startup-motto">BUILT. NOT BOUGHT.</div>
+          <div class="startup-byline">Dakoda Baker × OpenAI</div>
+        </div>
+        <div class="startup-progress" aria-hidden="true"><span></span></div>
+        <p id="startup-message" role="status" aria-live="polite">Opening ledger…</p>
+        <button id="startup-retry" type="button" hidden>Try again</button>
+        <noscript><p>JavaScript is required to open RESERVE. Enable it and reload.</p></noscript>
+      </div>
+    </section>
     <header>
       <div class="brand">
         <img src="/assets/icon-180.png" alt="" width="46" height="46" />
@@ -33,7 +48,7 @@
           <span class="save-icon" aria-hidden="true"></span><span id="save-label">Ready</span>
         </span>
         <button id="theme" title="Toggle appearance">◐</button
-        ><small>v0.0.31</small>
+        ><small>v0.0.32</small>
       </div>
     </header>
     <aside id="alert" class="no-print" role="status"></aside>
