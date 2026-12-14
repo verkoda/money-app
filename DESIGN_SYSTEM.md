@@ -57,3 +57,9 @@ The approved reduced-glow mockup is the visual acceptance reference: near-black 
 - Compact monthly bill rows: short visible status labels with existing full accessible names, 44px status and amount controls, narrow-screen fallback. No changes to status actions or financial calculations.
 - Monthly editor: amount first, full read-only status, grouped date and conditional partial-payment field, collapsed note and secondary settings. Add bill/income: grouped amount and day. Preserve native numeric keypads, validation, save callbacks and notes. Copper-accented native checkboxes.
 - Floating nav deliberately unchanged. No new dependencies or polling. Logo rebrand pending separate approval. Rollback: `backup/pre-copper-refinement` (v0.0.21).
+
+## Precision & Polish — v0.0.23
+- Native modal editors track the visual viewport while open, including keyboard resizing and viewport scrolling. Structured forms keep the heading and Save/Cancel visible with an independently scrollable field area. Native decimal/numeric keyboards remain; no custom keypad. Actual iOS behavior requires device acceptance.
+- Dark-mode checkbox controls use copper switches while retaining native checkbox semantics, labels, form submission, keyboard focus and reduced-motion/forced-colors behavior. Debt editor groups related numeric fields, without changing stored values or calculations.
+- Historical tables use isolated scrolling, opaque frozen columns and explicit stacking; annual matrix is untouched. More concentrated metallic edges and specular highlights, no additional animation loops or dependencies.
+- Preserve existing nav, logo, background artwork, status actions and financial logic. Rollback: `backup/pre-editor-refinement` (v0.0.22).
