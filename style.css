@@ -1383,3 +1383,9 @@ dt {
     body:not(.light) #editor label.check input[type="checkbox"]::before{transition:none}
   }
 }
+
+@media screen {
+ #editor.viewport-fit.structured-editor.short-editor-viewport[open]{overflow:auto}
+ #editor.viewport-fit.structured-editor.short-editor-viewport form{max-height:none;overflow:visible}
+ #editor.viewport-fit.structured-editor.short-editor-viewport .editor-fields{overflow:visible;flex:none}
+}
