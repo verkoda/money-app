@@ -231,9 +231,9 @@ class Core(unittest.TestCase):
         self.addCleanup(s.server_close)
         self.addCleanup(s.shutdown)
 
-        def get(path, method="GET", **headers):
+        def get(path, method="GET", payload=None, **headers):
             c = http.client.HTTPConnection(*s.server_address)
-            c.request(method, path, headers={"Host": "host:8443", **headers})
+            c.request(method, path, body=payload, headers={"Host": "host:8443", **headers})
             r = c.getresponse()
             body = r.read()
             c.close()
@@ -246,6 +246,15 @@ class Core(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(state)["plans"], [])
         self.assertEqual(get("/api/plan", "POST", Origin="https://evil", **h)[0], 403)
+        self.d["debts"] = [dict(id="http-example", name="HTTP example", balance=10000, payment=1000, limit=None, apr=0, history=[])]
+        write(self.db, 0, self.d)
+        body = dict(action="create", revision=1, name="HTTP scenario", budget=5000, start=dt.date.today().strftime("%Y-%m"), order=["http-example"])
+        headers = {**h, "Origin": "https://host:8443", "X-Reserve": "1", "Content-Type": "application/json"}
+        status, data = get("/api/plan", "POST", payload=json.dumps(body), **headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(data)["plans"][0]["budget"], 5000)
+        self.assertEqual(get("/api/plan", "POST", payload=json.dumps(body), **headers)[0], 409)
+        self.assertEqual(len(json.loads(get("/api/state", **h)[1])["plans"]), 1)
         self.assertEqual(get("/api/save", "POST", Origin="https://evil", **h)[0], 403)
         self.assertTrue(
             get("/calendar/" + self.y + "/1.pdf", **h)[1].startswith(b"%PDF")
