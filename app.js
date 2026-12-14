@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.21",
+const VERSION = "0.0.22",
   MONTHS = [
     "January",
     "February",
@@ -252,13 +252,13 @@ function line(r, m) {
     (dueDay(r,m) ?? "—") +
     '</div><div class="bar"></div><div class="line-info"><div class="line-name">' +
     esc(r.name) +
-    '</div>' + statusButton(r,m) + '<div class="line-detail muted">' +
+    '</div>' + statusButton(r,m,theme==="dark") + '<div class="line-detail muted">' +
     (r.kind === "bill"
-      ? (r.method === "auto" ? " · Auto" : "") +
-        (!r.include ? " · Detail only" : "")
+      ? (r.method === "auto" ? "Auto" : "") +
+        (!r.include ? (r.method === "auto" ? " · " : "") + "Detail only" : "")
       : "") +
     (r.kind === "income" ? (c.date !== null ? "This month: "+ordinal(c.date) : r.day ? "Scheduled: "+ordinal(r.day) : "No pay date") : "") +
-    (c.note ? " · Note" : "") +
+    (c.note ? ((r.kind==="income" || r.method==="auto" || !r.include) ? " · " : "")+"Note" : "") +
     '</div></div><button type="button" class="amount amount-edit" data-act="cell" data-id="'+esc(r.id)+'" data-m="'+m+'" aria-label="'+esc('Edit '+r.name+' '+MONTHS[m]+' amount and details')+'">' +
     (c.amount === null ? "Unknown" : money(c.amount)) +
     "</button></div>"
@@ -738,14 +738,13 @@ function render({jumpToMonth=false,motion=""}={}) {
 const dialog = $("#editor"),
   form = $("#form");
 let onSubmit = null;
-function modal(title, body, fn) {
+function modal(title, body, fn, meta="") {
   onSubmit = fn;
   form.innerHTML =
-    "<h2>" +
-    title +
-    "</h2>" +
-    body +
-    '<div class="toolbar"><button type="button" data-act="close">Cancel</button><button class="primary" type="submit">Save</button></div>';
+    '<div class="editor-heading"><h2>' + title + '</h2>' +
+    (meta ? '<div class="editor-meta">'+esc(meta)+'</div>' : '') +
+    '</div><div class="editor-fields">' + body +
+    '</div><div class="toolbar editor-actions"><button type="button" data-act="close">Cancel</button><button class="primary" type="submit">Save</button></div>';
   dialog.showModal();
 }
 function fld(name, label, value = "", type = "text", extra = "") {
@@ -844,36 +843,17 @@ function cellEdit(id, m) {
   let r = records().find((x) => x.id === id),
     c = r.months[m];
   modal(
-    esc(r.name) + " · " + MONTHS[m],
-    fld(
-      "amount",
-      "Amount ($); blank = unknown",
-      c.amount ?? "",
-      "number",
-      'step="0.01" min="0"',
-    ) +
-      '<p class="muted">Current status: '+esc(STATES[c.status])+'. Tap the status in the ledger to cycle; hold for all options.</p>' +
-      (c.status === "partial" ? fld(
-        "paid",
-        "Amount already paid (optional)",
-        c.paid ?? "",
-        "number",
-        'step="0.01" min="0"',
-      ) : "") +
-      fld(
-        "date",
-        r.kind === "income" ? "Pay day override for this month (optional)" : "Due date (day of month)",
-        (r.kind==="income"?c.date:dueDay(r,m)) ?? "",
-        "number",
-        'min="1" max="31"',
-      ) +
-      '<details class="cell-note"><summary>Note' +
-      (c.note.trim() ? ' <span class="cell-note-present">· Saved note</span>' : ' <span class="muted">· Optional</span>') +
-      '</summary><label>Note<textarea name="note" rows="3">' +
-      esc(c.note) +
-      '</textarea></label></details><button type="button" data-act="row" data-id="' +
-      id +
-      '">Edit line item settings</button>',
+    esc(r.name),
+    '<div class="editor-amount">' +
+    fld("amount","Amount ($)",c.amount ?? "","number",'step="0.01" min="0" placeholder="Unknown"') +
+    '</div><div class="editor-status '+c.status+'"><span>Payment status</span><span class="editor-status-value"><span class="status-swatch" aria-hidden="true"></span>'+esc(STATES[c.status])+'</span></div>' +
+    '<div class="editor-pair">' +
+    fld("date",r.kind==="income"?"Pay day override":"Due day",(r.kind==="income"?c.date:dueDay(r,m)) ?? "","number",'min="1" max="31" placeholder="Optional"') +
+    (c.status==="partial" ? fld("paid","Already paid ($)",c.paid ?? "","number",'step="0.01" min="0" placeholder="Optional"') : '<small class="editor-date-hint">'+(r.kind==="income"?"Blank uses the recurring schedule.":"Day of month · blank if unknown.")+'</small>') +
+    '</div><details class="cell-note"><summary>Note' +
+    (c.note.trim() ? ' <span class="cell-note-present">· Saved</span>' : ' <span class="muted">· Optional</span>') +
+    '</summary><label>Monthly note<textarea name="note" rows="3">'+esc(c.note)+'</textarea></label></details>' +
+    '<button type="button" class="editor-secondary" data-act="row" data-id="'+esc(id)+'">Line item settings <span aria-hidden="true">›</span></button>',
     (f) => {
       const day=num(f.get("date"));
       if(day!==null&&(!Number.isInteger(day)||day<1||day>31))throw Error("Due day must be 1–31.");
@@ -886,6 +866,7 @@ function cellEdit(id, m) {
       c.date = day;
       if (f.has("note")) c.note = f.get("note");
     },
+    MONTHS[m]+' '+year+' · Monthly entry',
   );
 }
 function addIncome() {
@@ -894,10 +875,10 @@ function addIncome() {
   modal("Add income",
     '<p class="muted">'+MONTHS[selectedMonth]+' '+selectedYear+'</p>'+
     fld("name","Income name","","text",'required maxlength="90" placeholder="e.g. Pay 1"')+
-    fld("amount","Amount ($)","","number",'required min="0" max="9999999999.99" step="0.01" inputmode="decimal" placeholder="0.00"')+
-    fld("day","Monthly pay day (optional)","","number",'min="1" max="31" step="1" inputmode="numeric" placeholder="e.g. 15"')+
+    '<div class="editor-pair editor-add-pair">'+fld("amount","Amount ($)","","number",'required min="0" max="9999999999.99" step="0.01" inputmode="decimal" placeholder="0.00"')+
+    fld("day","Pay day (optional)","","number",'min="1" max="31" step="1" inputmode="numeric" placeholder="e.g. 15"')+'</div>'+
     '<label class="check"><input type="checkbox" name="repeat"> Repeat this amount through December</label>'+
-    '<small>Only the selected month receives an amount unless repeat is checked. You can adjust pay dates later in Pay schedule.</small>',
+    '<small>Repeating fills later months as forecasts.</small>',
     f=>{
       if(year!==selectedYear||month!==selectedMonth)throw Error("Month changed. Reopen Add income.");
       const name=String(f.get("name")||"").trim(), amount=Number(f.get("amount")), day=num(f.get("day"));
@@ -918,11 +899,11 @@ function addBill() {
   modal("Add bill",
     '<p class="muted">'+MONTHS[selectedMonth]+' '+selectedYear+'</p>'+
     fld("name","Bill name","","text",'required maxlength="90" placeholder="e.g. Electric"')+
-    fld("amount","Amount ($)","","number",'min="0" max="9999999999.99" step="0.01" inputmode="decimal" placeholder="Unknown if blank"')+
-    fld("day","Due date (day of month)","","number",'min="1" max="31" step="1" inputmode="numeric" placeholder="e.g. 18"')+
+    '<div class="editor-pair editor-add-pair">'+fld("amount","Amount ($)","","number",'min="0" max="9999999999.99" step="0.01" inputmode="decimal" placeholder="Unknown if blank"')+
+    fld("day","Due day","","number",'min="1" max="31" step="1" inputmode="numeric" placeholder="e.g. 18"')+'</div>'+
     '<label>Frequency<select name="annual">'+opts({monthly:"Monthly",...Object.fromEntries(MONTHS.map((n,i)=>[i,"Annual · "+n]))},"monthly")+'</select></label>'+
     '<label class="check" id="bill-repeat"><input type="checkbox" name="repeat"> Repeat this amount through December</label>'+
-    '<small id="bill-schedule-help">The amount applies to the selected month. Repeating fills later months as forecasts.</small>'+
+    '<small id="bill-schedule-help">Repeating fills later months as forecasts.</small>'+
     '<details class="bill-advanced"><summary>More options</summary>'+
     '<label>Payment method<select name="method">'+opts({manual:"Manual",auto:"Automatic",card:"Credit card",other:"Other"},"manual")+'</select></label>'+
     '<label class="check"><input type="checkbox" name="debt"> Debt payment</label>'+
@@ -1152,7 +1133,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.21//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.22//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
