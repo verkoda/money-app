@@ -36,3 +36,10 @@ Approved palette: Espresso & Copper. Dark browns dominate, copper is a selective
 - Keep due dates and real amounts, existing tap-to-cycle/hold, income scheduling, annual matrix, calendar, debt, trends, settings and data contracts. Debt is included in gross bills, not subtracted twice.
 - Light appearance remains Roastery. No new dashboard, account, savings or filtering features inferred from the mockup. No private financial data belongs in Git.
 - Pre-redesign rollback: branch `backup/pre-smoked-copper` (v0.0.18). Restore code only, never overwrite production data.
+
+## Copper Motion — v0.0.20
+- Material depth: translucent espresso gradient layers, static copper hairlines, no image textures or backdrop-filter.
+- Metallic accents: restrained satin copper highlights on active controls; retain the exact approved color tokens.
+- Navigation: persistent six-tab rail, sliding top indicator (240 ms), inline SVG icons compatible with the existing CSP. Screen/month changes only: 180 ms fade/translation. Editor opening: 220 ms. Status morph: 160 ms. Button press: 110 ms.
+- Motion is CSS-driven, finite and event-triggered; honor reduced-motion preference. No continuous decorative animation, new polling, external packages, or animation libraries. Keep authoritative dollar values immediate; no simulated counting.
+- Existing light appearance and finance behavior remain. Pre-motion backup branch: `backup/pre-copper-motion` (v0.0.19).
