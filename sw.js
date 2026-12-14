@@ -20,13 +20,32 @@ self.addEventListener("install",event=>event.waitUntil((async()=>{
   await self.skipWaiting();
 })()));
 self.addEventListener("activate",event=>event.waitUntil((async()=>{
-  // Retain one previous shell for tabs finishing a transition.
   try{
-    const old=(await caches.keys()).filter(n=>n.startsWith(PREFIX)&&n!==CACHE);
-    for(const name of old.slice(0,-1))await caches.delete(name);
+    for(const name of await caches.keys()){
+      if(name.startsWith(PREFIX)&&name!==CACHE)await caches.delete(name);
+    }
   }catch(_){}
   await self.clients.claim();
 })()));
+self.addEventListener("message",event=>{
+  const type=event.data?.type;
+  if(type!=="prime-shell"&&type!=="repair-shell")return;
+  event.waitUntil((async()=>{
+    const port=event.ports?.[0];
+    try{
+      if(type==="prime-shell"){
+        const cache=await caches.open(CACHE);
+        if(!await cache.match(HTML))await populate();
+      }else{
+        await populate(); // addAll is atomic; a failed refresh keeps the existing cache.
+        for(const name of await caches.keys()){
+          if(name.startsWith(PREFIX)&&name!==CACHE)await caches.delete(name);
+        }
+      }
+      port?.postMessage({ok:true});
+    }catch(_){port?.postMessage({ok:false});}
+  })());
+});
 self.addEventListener("fetch",event=>{
   const request=event.request,url=new URL(request.url);
   if(request.method!=="GET"||url.origin!==self.location.origin)return;
