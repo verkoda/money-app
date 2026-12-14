@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.18",
+const VERSION = "0.0.19",
   MONTHS = [
     "January",
     "February",
@@ -203,10 +203,11 @@ function metrics(t) {
       ["After bill pay", t.after],
       ["Gross pay", t.income],
       ["Gross bills", t.bills],
+      ["Debt (in bills)", t.debt],
     ]
       .map(
         (x) =>
-          '<div class="metric' + (x[0] === "After bill pay" ? " metric-hero" : "") + '"><small>' +
+          '<div class="metric' + (x[0] === "After bill pay" ? " metric-hero" : x[0] === "Debt (in bills)" ? " ledger-debt-metric" : "") + '"><small>' +
           x[0] +
           "</small><strong>" +
           money(x[1]) +
@@ -249,7 +250,7 @@ function line(r, m) {
     m +
     '"><div class="day">' +
     (dueDay(r,m) ?? "—") +
-    '</div><div class="bar"></div><div><div>' +
+    '</div><div class="bar"></div><div class="line-info"><div class="line-name">' +
     esc(r.name) +
     '</div>' + statusButton(r,m) + '<div class="line-detail muted">' +
     (r.kind === "bill"
@@ -276,11 +277,9 @@ function ledger() {
     i = rs.filter((r) => r.kind === "income"),
     done = b.filter((r) => r.months[month].status === "cleared");
   return (
-    "<h1>" +
-    MONTHS[month] +
-    " " +
-    year +
-    '</h1><div class="eyebrow">Monthly ledger · Tap to cycle · Hold for more</div>' +
+    "<h1>Bill Tracker</h1><div class=\"eyebrow\">" +
+    MONTHS[month] + " " + year +
+    " · Monthly ledger · Tap to cycle · Hold for more</div>" +
     monthNav() +
     metrics(t) +
     (t.unknown
@@ -669,7 +668,7 @@ function render({jumpToMonth=false}={}) {
   cancelStatusHold();
   captureAnnualPosition();
   document.body.classList.toggle("light", theme === "light");
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f5e8d8" : "#29211e");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f5e8d8" : "#0A0605");
   $("#nav").innerHTML = TABS.map(
     ([k, n]) =>
       '<button data-act="tab" data-id="' +
@@ -1109,7 +1108,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.18//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.19//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
