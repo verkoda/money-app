@@ -1255,7 +1255,7 @@ document.addEventListener("click", (ev) => {
     m = Number(el.dataset.m);
   switch (a) {
     case "tab":
-      if(tab===id)break;
+      if(tab===id){window.scrollTo(0,0);break;}
       tab = id;
       render({motion:"tab"});
       window.scrollTo(0, 0);
