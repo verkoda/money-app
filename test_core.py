@@ -538,6 +538,81 @@ class Core(unittest.TestCase):
         self.assertEqual(deliver(self.db,ident,sub,"test:1000",{"body":"test"},{},fake,now=1000),"expired")
         self.assertEqual(json.loads(self.db.execute("select subscription from push_devices where id=?",(ident,)).fetchone()[0]),replacement)
 
+    def test_notification_expansion_rules(self):
+        from notifications import CENTRAL, DEFAULTS, LEGACY_DEFAULTS, EXTRA_DEFAULTS, settings, event_key, extra_event, tick
+        # Existing subscriptions do not silently opt in to new reminders.
+        self.assertEqual(settings(LEGACY_DEFAULTS),DEFAULTS)
+        self.assertTrue(all(not settings(LEGACY_DEFAULTS)[k] for k in EXTRA_DEFAULTS))
+        with self.assertRaises(ValueError):
+            settings({**DEFAULTS,"health":1})
+        p={**DEFAULTS,**dict.fromkeys(EXTRA_DEFAULTS,True),"auto":False,"debt":False}
+        def bill(name,month,day,amount,status="unmarked",annual=False,include=True):
+            r=row(name)
+            r["annualMonth"]=month if annual else None
+            r["include"]=include
+            r["months"][month].update(date=day,amount=amount,status=status)
+            return r
+        self.d["years"]["2026"]={"rows":[bill("Private past",11,20,5000,"partial"),bill("Cleared",11,21,5000,"cleared"),bill("Pending",11,22,5000,"pending"),bill("Forecast",11,23,5000,"forecast"),bill("Moved",11,24,5000,"moved"),bill("Upcoming Dec",11,30,5000),bill("Excluded",11,20,5000,include=False)]}
+        self.d["years"]["2027"]={"rows":[bill("Private renewal",0,4,12345,annual=True),bill("Upcoming Jan",0,2,1000),bill("Zero",0,2,0),bill("Unknown",0,3,None)]}
+        write(self.db,self.rev,self.d)
+        before=read(self.db)
+        ledger=before[1]
+        now=dt.datetime(2026,12,28,9,tzinfo=CENTRAL) # Monday and three days before month end
+        self.assertEqual(event_key("upcoming",now,p),"upcoming:2026-12-28")
+        self.assertEqual(event_key("reconcile",now,p),"reconcile:2026-12")
+        self.assertIsNone(event_key("upcoming",now+dt.timedelta(days=1),p))
+        self.assertIsNone(event_key("reconcile",now+dt.timedelta(days=1),p))
+        self.assertIn("1 scheduled bill(s)",extra_event(ledger,"overdue",now,p)["body"])
+        self.assertIn("3 tracked bill(s)",extra_event(ledger,"upcoming",now,p)["body"])
+        self.assertIn("1 tracked annual renewal(s)",extra_event(ledger,"renewal",now,p)["body"])
+        self.assertIn("5 tracked bill(s)",extra_event(ledger,"reconcile",now,p)["body"])
+        self.assertNotIn("Private renewal",extra_event(ledger,"renewal",now,p)["body"])
+        self.assertIn("Private renewal",extra_event(ledger,"renewal",now,{**p,"details":True})["body"])
+        self.assertIn("$123.45",extra_event(ledger,"renewal",now,{**p,"details":True})["body"])
+        self.assertEqual(event_key("reconcile",dt.datetime(2028,2,26,9,tzinfo=CENTRAL),p),"reconcile:2028-02")
+        ident="a"*36
+        sub={"endpoint":"https://web.push.apple.com/example","keys":{}}
+        self.db.execute("insert into push_devices(id,endpoint,subscription,prefs) values(?,?,?,?)",(ident,sub["endpoint"],json.dumps(sub),json.dumps(p)))
+        sent=[]
+        def fake(sub,message,conf,ttl):
+            self.assertFalse(self.db.in_transaction)
+            sent.append(message)
+            return "accepted"
+        tick(self.db,now,{"fictional":True},fake)
+        self.assertEqual([x["tag"].split("-")[0] for x in sent],["overdue","upcoming","renewal","reconcile"])
+        tick(self.db,now,{"fictional":True},fake)
+        self.assertEqual(len(sent),4)
+        self.assertEqual(read(self.db),before)
+
+    def test_notification_health_alerts(self):
+        from notifications import CENTRAL, DEFAULTS, health_message, tick
+        now=dt.datetime(2026,12,28,9,tzinfo=CENTRAL)
+        state=Path(self.tmp.name)
+        file=state/"reserve-backup.json"
+        before=read(self.db)
+        self.assertIn("unavailable",health_message(self.db,"backup",now,state)["body"])
+        file.write_text(json.dumps({"result":"verified","verified":now.isoformat()}))
+        self.assertIsNone(health_message(self.db,"backup",now,state))
+        self.assertIsNone(health_message(self.db,"integrity",now,state))
+        file.write_text(json.dumps({"result":"verified","verified":(now-dt.timedelta(hours=37)).isoformat()}))
+        self.assertIn("36 hours",health_message(self.db,"backup",now,state)["body"])
+        file.write_text(json.dumps({"result":"failed FictionalPrivateException"}))
+        sub={"endpoint":"https://web.push.apple.com/example","keys":{}}
+        ident="a"*36
+        prefs={**DEFAULTS,"auto":False,"debt":False,"health":True}
+        self.db.execute("insert into push_devices(id,endpoint,subscription,prefs) values(?,?,?,?)",(ident,sub["endpoint"],json.dumps(sub),json.dumps(prefs)))
+        calls=[]
+        def fake(sub,message,conf,ttl):
+            self.assertFalse(self.db.in_transaction)
+            calls.append(message)
+            return "accepted"
+        tick(self.db,now,{"fictional":True},fake,state=state)
+        tick(self.db,now+dt.timedelta(minutes=15),{"fictional":True},fake,state=state)
+        self.assertEqual(len(calls),1)
+        self.assertIn("failed",calls[0]["body"])
+        self.assertNotIn("FictionalPrivateException",calls[0]["body"])
+        self.assertEqual(read(self.db),before)
+
     def test_notification_endpoint_validation(self):
         from notifications import subscription
         from cryptography.hazmat.primitives.asymmetric import ec
