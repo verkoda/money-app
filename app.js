@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.34",
+const VERSION = "0.0.35",
   MONTHS = [
     "January",
     "February",
@@ -1398,7 +1398,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.34//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.35//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
@@ -2007,7 +2007,7 @@ function notice(message, duration=0) {
   if (updated && !busy && !failed && !dialog.open) {
     const b = document.createElement("button");
     b.textContent = "Reload";
-    b.onclick = () => location.reload();
+    b.onclick = reloadFresh;
     $("#alert").append(" ", b);
   }
 }
@@ -2194,6 +2194,25 @@ $("#import").onchange = async (e) => {
 };
 // Cold start: display the original branded shell until a full ledger has rendered.
 let startupComplete = false, startupRequest = false;
+const freshLaunch=location.search==="?fresh=1";
+function reloadFresh(){location.replace("/?fresh=1");}
+// The branded splash can paint without waiting for the complete app stylesheet.
+const appStyleReady=new Promise(resolve=>{
+  const link=$("#app-style");
+  if(!link){resolve(false);return;}
+  let settled=false;
+  const finish=ok=>{
+    if(settled)return;
+    settled=true;
+    clearTimeout(timer);
+    if(ok)link.media="all";
+    resolve(ok);
+  };
+  const timer=setTimeout(()=>finish(false),10000);
+  link.addEventListener("load",()=>finish(true),{once:true});
+  link.addEventListener("error",()=>finish(false),{once:true});
+  if(link.sheet)finish(true);
+});
 function finishStartup(){
   startupComplete = true;
   const splash = $("#startup");
@@ -2229,12 +2248,18 @@ async function loadInitialState(manual=false){
   try{
     const value=await api("state",undefined,controller.signal);
     if (value.version !== VERSION) {
+      // Cache-first navigation must never strand a previous-version client.
+      if(!freshLaunch){reloadFresh();return;}
       startupProblem("New release available. Reload RESERVE to continue.");
       return;
     }
+    if(!await appStyleReady){
+      startupProblem("App styling could not load. Reload RESERVE to continue.");
+      return;
+    }
     install(value);
+    if(freshLaunch)history.replaceState(null,"","/");
     finishStartup();
-    prepareShell();
   }catch(e){
     online=false;
     startupProblem();
@@ -2251,7 +2276,7 @@ function prepareShell(){
     .catch(()=>{}); // Caching is optional; the ledger remains network-only.
 }
 $("#startup-retry")?.addEventListener("click",()=>loadInitialState(true));
-$("#startup-reload")?.addEventListener("click",()=>location.reload());
+$("#startup-reload")?.addEventListener("click",reloadFresh);
 $("#startup-repair")?.addEventListener("click",async()=>{
   const button=$("#startup-repair");
   button.disabled=true;
@@ -2270,7 +2295,7 @@ $("#startup-repair")?.addEventListener("click",async()=>{
       };
       registration.active.postMessage({type:"repair-shell"},[channel.port2]);
     });
-    location.reload();
+    reloadFresh();
   }catch(_){
     $("#startup-message").textContent="Could not refresh app files. Check Tailscale and reload.";
     button.disabled=false;
@@ -2304,6 +2329,7 @@ async function sync() {
     if (db && tab === "settings" && !dialog.open) render();
   }
 }
+prepareShell(); // Do not await update discovery or cache warming before live state.
 sync();
 setInterval(sync, 5000);
 document.addEventListener("visibilitychange", sync);
