@@ -1,7 +1,65 @@
 "use strict";
-// Push only. No fetch handler, offline cache, or storage of financial records.
-self.addEventListener("install",event=>event.waitUntil(self.skipWaiting()));
-self.addEventListener("activate",event=>event.waitUntil(self.clients.claim()));
+// Cache only the public repository's static shell. Never intercept API,
+ // exports, POST requests, arbitrary URLs, or authenticated ledger data.
+const VERSION="0.0.34";
+const PREFIX="reserve-shell-";
+const CACHE=PREFIX+VERSION;
+const versioned=path=>path+"?v="+VERSION;
+const HTML=versioned("/index.html");
+const ASSETS=new Set([
+  "/style.css","/app.js","/assets/reserve-icon.svg","/assets/patina-glass.svg",
+  "/assets/blackened-copper.png","/assets/icon-180.png","/assets/manrope.ttf",
+  "/assets/inter.ttf"
+].map(versioned));
+async function populate(){
+  const cache=await caches.open(CACHE);
+  await cache.addAll([HTML,...ASSETS].map(path=>new Request(path,{cache:"no-store",credentials:"same-origin"})));
+}
+self.addEventListener("install",event=>event.waitUntil((async()=>{
+  try{await populate();}catch(_){} // Push still works if shell prefetch fails.
+  await self.skipWaiting();
+})()));
+self.addEventListener("activate",event=>event.waitUntil((async()=>{
+  // Retain one previous shell for tabs finishing a transition.
+  try{
+    const old=(await caches.keys()).filter(n=>n.startsWith(PREFIX)&&n!==CACHE);
+    for(const name of old.slice(0,-1))await caches.delete(name);
+  }catch(_){}
+  await self.clients.claim();
+})()));
+self.addEventListener("fetch",event=>{
+  const request=event.request,url=new URL(request.url);
+  if(request.method!=="GET"||url.origin!==self.location.origin)return;
+  const key=url.pathname+url.search;
+  if(request.mode==="navigate"&&(key==="/"||key==="/index.html")){
+    // Always respect a real server response, including 403 and 503.
+    // Only a network failure can fall back to the data-free shell.
+    event.respondWith((async()=>{
+      try{return await fetch(request,{cache:"no-store"});}
+      catch(error){
+        const cache=await caches.open(CACHE);
+        const shell=await cache.match(HTML);
+        if(shell)return shell;
+        throw error;
+      }
+    })());
+    return;
+  }
+  if(!ASSETS.has(key))return;
+  event.respondWith((async()=>{
+    let cache;
+    try{
+      cache=await caches.open(CACHE);
+      const hit=await cache.match(key);
+      if(hit)return hit;
+    }catch(_){}
+    const response=await fetch(request,{cache:"no-store"});
+    if(cache&&response.ok&&!response.redirected){
+      try{await cache.put(key,response.clone());}catch(_){}
+    }
+    return response;
+  })());
+});
 self.addEventListener("push",event=>{
   let data={};
   try{data=event.data?.json()||{};}catch(_){}
