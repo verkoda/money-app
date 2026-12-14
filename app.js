@@ -2247,6 +2247,7 @@ async function loadInitialState(manual=false){
 function prepareShell(){
   if(!isSecureContext||!("serviceWorker" in navigator))return;
   navigator.serviceWorker.register("/sw.js",{scope:"/",updateViaCache:"none"})
+    .then(registration=>registration.active?.postMessage({type:"prime-shell"}))
     .catch(()=>{}); // Caching is optional; the ledger remains network-only.
 }
 $("#startup-retry")?.addEventListener("click",()=>loadInitialState(true));
@@ -2258,11 +2259,17 @@ $("#startup-repair")?.addEventListener("click",async()=>{
     const registration=await navigator.serviceWorker.getRegistration("/");
     if(!registration)throw Error("No cache installed");
     await registration.update();
-    // Delete only this app's static shell caches. Never touch local storage,
-    // notification subscriptions, IndexedDB, server records or other caches.
-    for(const name of await caches.keys()){
-      if(name.startsWith("reserve-shell-"))await caches.delete(name);
-    }
+    if(!registration.active)throw Error("No active worker");
+    // Refill atomically before removing older shell caches. Keep push and preferences.
+    await new Promise((resolve,reject)=>{
+      const channel=new MessageChannel();
+      const timer=setTimeout(()=>{channel.port1.close();reject(Error("Refresh timed out"));},15000);
+      channel.port1.onmessage=event=>{
+        clearTimeout(timer);channel.port1.close();
+        if(event.data?.ok)resolve();else reject(Error("Refresh failed"));
+      };
+      registration.active.postMessage({type:"repair-shell"},[channel.port2]);
+    });
     location.reload();
   }catch(_){
     $("#startup-message").textContent="Could not refresh app files. Check Tailscale and reload.";
