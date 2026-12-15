@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.36",
+const VERSION = "0.0.37",
   MONTHS = [
     "January",
     "February",
@@ -807,7 +807,7 @@ function jumpAnnualMonth(s,m){
   s.scrollLeft=Math.max(0,Math.min(s.scrollWidth-s.clientWidth,x));
 }
 // Single-finger drags lock to the dominant axis. Mouse, wheel, keyboard
-// and multi-touch zoom keep their native behavior.
+// keep their native behavior. Multi-touch ends the custom drag without zooming.
 function wireAnnualTouch(s){
   let g=null,frame=0,blockedUntil=0;
   function stop(){if(frame){cancelAnimationFrame(frame);frame=0;}g=null;annualGestureActive=false;}
@@ -1400,7 +1400,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.36//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.37//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()

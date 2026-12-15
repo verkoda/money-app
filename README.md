@@ -16,7 +16,7 @@ Espresso, mocha, copper and cream in dark mode; warm paper and copper in light m
 
 ## Annual ledger navigation
 
-Month navigation controls share a 44px height. The annual ledger has a compact, independently scrolling table with opaque frozen headers and line-item column. Single-finger gestures lock to the dominant axis; two-finger zoom and desktop input remain native. Selecting a month (or using the arrows) jumps to that month, and each year's scroll position is restored across renders, including after edits and status changes. Financial calculations and data are unchanged.
+Month navigation controls share a 44px height. The annual ledger has a compact, independently scrolling table with opaque frozen headers and line-item column. Single-finger gestures lock to the dominant axis; page pinch zoom is disabled and desktop input remains native. Selecting a month (or using the arrows) jumps to that month, and each year's scroll position is restored across renders, including after edits and status changes. Financial calculations and data are unchanged.
 
 ## Calendar printing
 
@@ -87,3 +87,7 @@ The cached HTML contains the original SVG logo and lightweight critical splash C
 
 ## Ivory & Burnished Copper (0.0.36)
 Light mode only: warm ivory paper and fine CSS grain, layered burnished copper hero, native serif display typography, dimensional controls and cards, existing navigation icons, green progress finish and original six status colors. All screen-only theme overrides are scoped to body.light. Two decorative ledger metric SVGs are hidden in dark mode and print. No new downloaded assets or font files; dark mode, startup and cache architecture, export rendering, financial rules and schema remain unchanged. The concept is interpreted with CSS rather than a screenshot texture. Verify light/dark appearance and narrow-screen usability on the installed PWA.
+
+## Fixed mobile viewport (0.0.37)
+
+Lock the intended page scale to 100% and suppress touch page zoom, including WebKit gestures, while preserving responsive rotation, normal one-finger scrolling and the annual ledger’s custom axis-locked scrolling and inertia. Touch form controls use a minimum 16px font to reduce focus zoom. Existing editor keyboard positioning, financial calculations, API, SQLite schema and data remain unchanged. The versioned static shell refreshes through the existing release mechanism. Physical-device testing pending. This release does not change CSV export dismissal or import notifications.

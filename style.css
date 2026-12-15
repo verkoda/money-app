@@ -1,5 +1,5 @@
-@font-face{font-family:Manrope;src:url("/assets/manrope.ttf?v=0.0.36") format("truetype");font-weight:200 800;font-display:swap}
-@font-face{font-family:Inter;src:url("/assets/inter.ttf?v=0.0.36") format("truetype");font-weight:100 900;font-display:swap}
+@font-face{font-family:Manrope;src:url("/assets/manrope.ttf?v=0.0.37") format("truetype");font-weight:200 800;font-display:swap}
+@font-face{font-family:Inter;src:url("/assets/inter.ttf?v=0.0.37") format("truetype");font-weight:100 900;font-display:swap}
 :root {
   color-scheme: dark;
   --bg: #29211e;
@@ -784,7 +784,7 @@ dt {
   .month-nav,.month-nav .group{align-items:center}
   .month-nav button,.month-nav select{height:44px;min-height:44px;box-sizing:border-box;line-height:22px;border-radius:10px;padding-block:10px}
   .month-nav select{appearance:none;-webkit-appearance:none;padding-right:28px!important;background-image:linear-gradient(45deg,transparent 50%,var(--ink) 50%),linear-gradient(135deg,var(--ink) 50%,transparent 50%);background-position:calc(100% - 15px) 19px,calc(100% - 10px) 19px;background-size:5px 5px;background-repeat:no-repeat}
-  .annual-scroll{padding:0!important;position:relative;isolation:isolate;overscroll-behavior:contain;touch-action:pinch-zoom;max-height:70vh;max-height:70dvh;overflow:auto;overflow-anchor:none;scrollbar-width:thin}
+  .annual-scroll{padding:0!important;position:relative;isolation:isolate;overscroll-behavior:contain;touch-action:none;max-height:70vh;max-height:70dvh;overflow:auto;overflow-anchor:none;scrollbar-width:thin}
   .annual-matrix{--name-width:154px;--month-width:116px;--annual-width:132px;table-layout:fixed;width:calc(var(--name-width) + 12 * var(--month-width) + var(--annual-width));min-width:0;border-spacing:0}
   .annual-name-col{width:var(--name-width)}
   .annual-month-col{width:var(--month-width)}
@@ -1098,7 +1098,7 @@ dt {
    --metal-edge:linear-gradient(155deg,#FFCE9EAB,#794124C9 23%,#57260E65 62%,#794124B0);
    --metal-face:linear-gradient(175deg,#794124A6,#57260EB0 19%,#27180F 65%,#190B02 84%,#79412488);
  }
- body:not(.light)::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:#0A0605 url("/assets/patina-glass.svg?v=0.0.36") center/cover no-repeat}
+ body:not(.light)::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:#0A0605 url("/assets/patina-glass.svg?v=0.0.37") center/cover no-repeat}
  body:not(.light) header{background:linear-gradient(115deg,#190B0233,#0A060566 80%);border-bottom:1px solid #79412446}
  body:not(.light) .wordmark{letter-spacing:.035em;font-weight:700}
  body:not(.light) .brand .eyebrow{letter-spacing:.13em}
@@ -1198,7 +1198,7 @@ dt {
    --copper-finish:linear-gradient(172deg,#C4A693 0%,#A86F50 7%,#794124 23%,#57260E 52%,#3D1C09 78%,#794124 100%);
    --copper-highlight:#D6A17C;
  }
- body:not(.light)::before{background:#0A0605 url("/assets/blackened-copper.png?v=0.0.36") center/cover no-repeat}
+ body:not(.light)::before{background:#0A0605 url("/assets/blackened-copper.png?v=0.0.37") center/cover no-repeat}
  body:not(.light) header{background:linear-gradient(180deg,#0A06052E,#0A06056B);border-bottom-color:#79412450}
  body:not(.light) .panel,body:not(.light) .metric{
    background:var(--blackened-glass);border-color:#79412455;
@@ -1634,7 +1634,7 @@ dt {
     position:fixed;inset:0;z-index:1000;isolation:isolate;display:grid;place-items:center;
     overflow:auto;overscroll-behavior:contain;
     padding:max(22px,env(safe-area-inset-top)) max(22px,env(safe-area-inset-right)) max(22px,env(safe-area-inset-bottom)) max(22px,env(safe-area-inset-left));
-    background:radial-gradient(ellipse at 50% 28%,#79412438,transparent 58%),linear-gradient(160deg,#0A060548,#0A0605C9),#0A0605 url("/assets/blackened-copper.png?v=0.0.36") center/cover no-repeat;
+    background:radial-gradient(ellipse at 50% 28%,#79412438,transparent 58%),linear-gradient(160deg,#0A060548,#0A0605C9),#0A0605 url("/assets/blackened-copper.png?v=0.0.37") center/cover no-repeat;
     color:var(--text-primary);color-scheme:dark;opacity:1;transition:opacity 180ms ease-out;
   }
   .startup[data-phase="ready"]{opacity:0;pointer-events:none}
@@ -1815,4 +1815,10 @@ dt {
   body.light .ivory-metric-icon{display:none}
   body.light nav button{font-size:9px}
  }
+}
+
+/* v0.0.37 — fixed touch viewport; annual ledger retains its custom axis-locked drag. */
+@media screen and (any-pointer:coarse){
+  html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:pan-x pan-y}
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),select,textarea{font-size:max(16px,1em)}
 }
