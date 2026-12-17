@@ -6,6 +6,7 @@ assert(start>=0&&end>start);
 const harness=`let updated=false,failed=false,online=true,busy=false,dialog={open:false};
 let seq=0,timers=new Map();
 const alertEl={textContent:"",append(...args){this.textContent+=args.map(x=>typeof x==="string"?x:x.textContent).join("");}};
+const reloadFresh=()=>{};
 const $=()=>alertEl, document={createElement:()=>({textContent:""})};
 const setTimeout=(fn,delay)=>{const id=++seq;timers.set(id,{fn,delay});return id;};
 const clearTimeout=id=>timers.delete(id);
