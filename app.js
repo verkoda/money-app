@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.37",
+const VERSION = "0.0.38",
   MONTHS = [
     "January",
     "February",
@@ -1400,7 +1400,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.37//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.38//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
@@ -1622,6 +1622,9 @@ document.addEventListener("click", (ev) => {
         dialog.close();
         save();
       }
+      break;
+    case "csvExport":
+      prepareCSVExport(id);
       break;
     case "export":
       download(
@@ -1865,7 +1868,6 @@ function settings() {
     ],
     ["Last backup attempt", system.backup.result || "Unknown"],
     ["Verified RESERVE backup", date(system.backup.verified)],
-    ["Verified FORGE backup", date(system.forge.verified)],
     [
       "Auto deployment",
       fresh(system.deploy.checked) ? system.deploy.result : "No recent check",
@@ -1877,7 +1879,7 @@ function settings() {
     ],
   ];
   return (
-    '<h1>Settings</h1>'+pushPanel()+'<div class="panel"><h2>Data & recovery</h2><div class="toolbar"><button data-act="import" class="primary">Preview import</button><a href="/template.csv" download>CSV template</a><a href="/ledger.csv" download>Ledger CSV</a><button data-act="export">Export JSON</button><button data-act="exportPlans">Export debt plans</button></div><p class="muted">Ledger JSON excludes separately saved debt plans. The debt-plan export is a read-only reference; full SQLite backups restore both. Files contain private financial data.</p></div><div class="panel"><h2>System</h2><dl>' +
+    '<h1>Settings</h1>'+pushPanel()+'<div class="panel"><h2>Data & recovery</h2><div class="toolbar"><button data-act="import" class="primary">Preview import</button><button type="button" data-act="csvExport" data-id="template">CSV template</button><button type="button" data-act="csvExport" data-id="ledger">Ledger CSV</button><button data-act="export">Export JSON</button><button data-act="exportPlans">Export debt plans</button></div><p class="muted">Ledger JSON excludes separately saved debt plans. The debt-plan export is a read-only reference; full SQLite backups restore both. Files contain private financial data.</p></div><div class="panel"><h2>System</h2><dl>' +
     info.map(([k, v]) => "<dt>" + k + "</dt><dd>" + esc(v) + "</dd>").join("") +
     "</dl></div><small>RESERVE · Dakoda Baker</small>"
   );
@@ -1950,6 +1952,46 @@ async function cycleStatus(id,m,requested=null) {
   }finally{
     statusWriting=false;busy=false;
   }
+}
+// CSV export follows the existing PDF sharing pattern without navigating the PWA.
+async function prepareCSVExport(kind){
+  if(kind!=="ledger"&&kind!=="template")return;
+  if(busy||dialog.open)return;
+  if(kind==="ledger"&&failed){notice("Resolve unsaved changes before exporting the server ledger CSV.");return;}
+  const ledger=kind==="ledger",path=ledger?"/ledger.csv":"/template.csv",name=ledger?"reserve-ledger.csv":"reserve-template.csv";
+  onSubmit=null;
+  form.innerHTML='<h2>'+ (ledger?"Export ledger CSV":"CSV template") +'</h2><p class="muted">'+(ledger?"This file contains private household financial records.":"Blank import template.")+'</p><div id="csv-actions" class="pdf-actions"><p role="status">Preparing CSV…</p></div><button type="button" data-act="close">Done / Back to Settings</button>';
+  openEditor();
+  const panel=$("#csv-actions"),stillOpen=()=>dialog.open&&form.contains(panel);
+  let url=null;
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),15000);
+  const release=()=>{controller.abort();if(url)setTimeout(()=>URL.revokeObjectURL(url),30000);};
+  dialog.addEventListener("close",release,{once:true});
+  try{
+    const res=await fetch(path,{cache:"no-store",credentials:"same-origin",signal:controller.signal});
+    if(!res.ok||(res.headers.get("content-type")||"").split(";")[0].trim().toLowerCase()!=="text/csv")throw Error("CSV unavailable. Check connection and try again.");
+    const blob=await res.blob();
+    if(!stillOpen())return;
+    const file=new File([blob],name,{type:"text/csv"});
+    url=URL.createObjectURL(file);
+    panel.innerHTML='<p role="status" id="csv-message">CSV ready. Share to save or send a copy.</p><button type="button" class="primary" id="csv-share">Share CSV</button><a class="pdf-download" id="csv-download" download>Download CSV</a>';
+    const share=panel.querySelector("#csv-share"),download=panel.querySelector("#csv-download"),message=panel.querySelector("#csv-message");
+    download.href=url;download.download=name;
+    let supported=false;
+    try{supported=typeof navigator.share==="function"&&typeof navigator.canShare==="function"&&navigator.canShare({files:[file]});}catch(_){}
+    if(!supported){share.hidden=true;message.textContent="File sharing is unavailable in this browser. Use Download CSV, then open the saved file.";}
+    share.onclick=async()=>{
+      try{
+        await navigator.share({files:[file]});
+        if(stillOpen())message.textContent="CSV shared. Tap Done to return.";
+      }catch(e){
+        if(stillOpen()&&e.name!=="AbortError")message.textContent="Sharing unavailable. Try again or use Download CSV.";
+      }
+    };
+  }catch(e){
+    if(stillOpen())panel.innerHTML='<p role="status">'+esc(e.name==="AbortError"?"CSV request timed out. Tap Done and try again.":e.message)+'</p>';
+  }finally{clearTimeout(timeout);}
 }
 async function prepareCalendarPDF() {
   if(failed){notice("Resolve unsaved changes before exporting a calendar.");return;}
@@ -2166,7 +2208,7 @@ $("#import").onchange = async (e) => {
             dialog.close();
             install(value);
             setSaveFeedback("saved");
-            notice("Imported " + r.count + " entries · revision " + revision);
+            notice("Imported " + r.count + " entries · revision " + revision, 4000);
           } catch (err) {
             setSaveFeedback("failed");
             notice("Import not confirmed. "+err.message);
