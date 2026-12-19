@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.38",
+const VERSION = "0.0.39",
   MONTHS = [
     "January",
     "February",
@@ -1102,22 +1102,112 @@ function fixMissingAmounts() {
   form.innerHTML='<h2>Missing amounts · '+MONTHS[month]+' '+year+'</h2><p class="muted">Choose an entry to enter its amount.</p><div class="missing-list">'+rows.map(r=>'<button type="button" data-act="missingSelect" data-id="'+esc(r.id)+'"><span>'+esc(r.name)+'<small>'+ (r.kind==="income"?"Income":"Bill")+' · '+(dueDay(r,month)? "Day "+dueDay(r,month):"No date")+'</small></span><span aria-hidden="true">›</span></button>').join("")+'</div><button type="button" data-act="close">Back to ledger</button>';
   openEditor();
 }
+// Build the entire change set before touching a cell. Month indices are year-local.
+function amountPlan(r, m, f) {
+  const value = num(f.get("amount"));
+  if (value === null || !Number.isFinite(value) || value < 0 ||
+      value > 9999999999.99 || Math.abs(value * 100 - cents(value)) > 0.0001)
+    throw Error("Enter an amount in dollars and cents. Use 0 for no charge.");
+  const range = {
+    previous: [0, m - 1], upcoming: [m + 1, 11], year: [0, 11],
+    custom: [num(f.get("fromMonth")), num(f.get("toMonth"))],
+  }[f.get("scope")];
+  if (!range || !range.every(i => Number.isInteger(i) && i >= 0 && i < 12) || range[0] > range[1])
+    throw Error("Select a valid month range, earliest month first.");
+  const applicable = r.months.map((_, i) => i)
+    .filter(i => i >= range[0] && i <= range[1] && applies(r, i));
+  if (!applicable.length) throw Error("No scheduled months in this range.");
+  const changes = applicable.filter(i => r.months[i].amount !== value);
+  const conflicts = changes.filter(i => {
+    const c = r.months[i];
+    return (c.paid !== null && c.paid > value) ||
+      (c.status === "partial" && (c.paid === null || c.paid >= value));
+  });
+  if (conflicts.length)
+    throw Error("Review payments individually before applying this amount in " +
+      conflicts.map(i => MONTHS[i]).join(", ") + ".");
+  const replaced = changes.filter(i => r.months[i].amount !== null).length;
+  const span = MONTHS[applicable[0]] +
+    (applicable.length > 1 ? "–" + MONTHS[applicable.at(-1)] : "");
+  return {value, changes, replaced, span};
+}
+function applyAmounts(r, m, f) {
+  const plan = amountPlan(r, m, f);
+  if (!plan.changes.length) throw Error("All selected amounts already match.");
+  if (plan.replaced && !f.has("overwrite")) throw Error("Confirm replacement of recorded amounts.");
+  for (const i of plan.changes) r.months[i].amount = plan.value;
+}
+function amountControls(m) {
+  const months = opts(MONTHS, m);
+  return '<label>Apply amount to<select name="scope">' +
+    '<option value="single">This month only</option>' +
+    '<option value="previous"'+(m === 0 ? ' disabled' : '')+'>All previous months</option>' +
+    '<option value="upcoming"'+(m === 11 ? ' disabled' : '')+'>All upcoming months</option>' +
+    '<option value="year">Entire year</option><option value="custom">Custom month range</option></select></label>' +
+    '<div class="editor-pair" id="amount-range" hidden><label>From<select name="fromMonth">'+months+
+    '</select></label><label>Through<select name="toMonth">'+months+'</select></label></div>' +
+    '<div id="amount-preview" role="status" hidden></div>' +
+    '<label class="check" id="amount-confirm" hidden><input type="checkbox" name="overwrite"> Replace recorded amounts</label>';
+}
+function bindAmountPreview(r, m) {
+  const fields = form.elements;
+  const submit = form.querySelector('button[type="submit"]');
+  const preview = $("#amount-preview");
+  function refresh() {
+    const bulk = fields.scope.value !== "single";
+    fields.overwrite.checked = false;
+    fields.overwrite.required = false;
+    $("#amount-confirm").hidden = true;
+    $("#amount-range").hidden = fields.scope.value !== "custom";
+    preview.hidden = !bulk;
+    for (const el of form.querySelectorAll(".monthly-detail")) el.hidden = bulk;
+    fields.amount.required = bulk;
+    submit.textContent = bulk ? "Apply amount" : "Save";
+    submit.disabled = false;
+    if (!bulk) return;
+    try {
+      const plan = amountPlan(r, m, new FormData(form));
+      preview.textContent = r.name + " · " + plan.span + " " + year + " · " + money(plan.value) +
+        " each. Changes " + plan.changes.length + (plan.changes.length === 1 ? " month" : " months") +
+        " and replaces " + plan.replaced + " recorded " + (plan.replaced === 1 ? "amount." : "amounts.") +
+        " Only amounts change.";
+      submit.disabled = !plan.changes.length;
+      fields.overwrite.required = plan.replaced > 0;
+      $("#amount-confirm").hidden = !plan.replaced;
+    } catch (e) {
+      preview.textContent = e.message;
+      submit.disabled = true;
+    }
+  }
+  fields.amount.oninput = refresh;
+  fields.scope.onchange = fields.fromMonth.onchange = fields.toMonth.onchange = refresh;
+  // Never discard a draft note, date or payment when switching to a range.
+  const details = [...form.querySelectorAll(".monthly-detail input, .monthly-detail textarea")];
+  for (const el of details) el.oninput = () => {
+    fields.scope.disabled = details.some(input => input.value !== input.defaultValue || input.validity.badInput);
+  };
+}
 function cellEdit(id, m) {
   let r = records().find((x) => x.id === id),
     c = r.months[m];
+  const selectedYear = year;
   modal(
     esc(r.name),
     '<div class="editor-amount">' +
     fld("amount","Amount ($)",c.amount ?? "","number",'step="0.01" min="0" placeholder="Unknown"') +
-    '</div><div class="editor-status '+c.status+'"><span>Payment status</span><span class="editor-status-value"><span class="status-swatch" aria-hidden="true"></span>'+esc(STATES[c.status])+'</span></div>' +
-    '<div class="editor-pair">' +
+    '</div>' + amountControls(m) +
+    '<div class="monthly-detail editor-status '+c.status+'"><span>Payment status</span><span class="editor-status-value"><span class="status-swatch" aria-hidden="true"></span>'+esc(STATES[c.status])+'</span></div>' +
+    '<div class="monthly-detail editor-pair">' +
     fld("date",r.kind==="income"?"Pay day override":"Due day",(r.kind==="income"?c.date:dueDay(r,m)) ?? "","number",'min="1" max="31" placeholder="Optional"') +
     (c.status==="partial" ? fld("paid","Already paid ($)",c.paid ?? "","number",'step="0.01" min="0" placeholder="Optional"') : '<small class="editor-date-hint">'+(r.kind==="income"?"Blank = recurring pay day.":"Day of month · optional.")+'</small>') +
-    '</div><details class="cell-note"><summary>Note' +
+    '</div><details class="monthly-detail cell-note"><summary>Note' +
     (c.note.trim() ? ' <span class="cell-note-present">· Saved</span>' : ' <span class="muted">· Optional</span>') +
     '</summary><label>Monthly note<textarea name="note" rows="3">'+esc(c.note)+'</textarea></label></details>' +
-    '<button type="button" class="editor-secondary" data-act="row" data-id="'+esc(id)+'">Line item settings <span aria-hidden="true">›</span></button>',
+    '<button type="button" class="monthly-detail editor-secondary" data-act="row" data-id="'+esc(id)+'">Line item settings <span aria-hidden="true">›</span></button>',
     (f) => {
+      if (year !== selectedYear || !records().includes(r) || !applies(r, m))
+        throw Error("Ledger changed. Reopen this entry.");
+      if (f.has("scope") && f.get("scope") !== "single") return applyAmounts(r, m, f);
       const day=num(f.get("date"));
       if(day!==null&&(!Number.isInteger(day)||day<1||day>31))throw Error("Due day must be 1–31.");
       if(r.kind==="bill"&&r.day!==null){
@@ -1131,6 +1221,7 @@ function cellEdit(id, m) {
     },
     MONTHS[m]+' '+year+' · Monthly entry',
   );
+  bindAmountPreview(r, m);
 }
 function addIncome() {
   if(failed){notice("Resolve unsaved changes before adding income.");return;}
@@ -1400,7 +1491,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.38//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.39//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
