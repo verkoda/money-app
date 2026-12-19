@@ -102,3 +102,7 @@ The amount editor defaults to this month. Previous and upcoming exclude the sele
 The in-page ledger cover uses inline CSS and SVG. The indeterminate indicator follows startup, with the existing retry, reload, cache repair and reduced-motion paths. No minimum display time or schema change.
 
 Run `python3 -B -m unittest -v test_core`, syntax-check `app.js` and `sw.js` with `node --check`, and run each `test_*.js` with Node. On the installed PWA, verify cold start and warm return, rotation, reduced motion, error recovery, and amount preview, confirmation and reload with synthetic records.
+
+## Desktop workspace (0.0.40)
+
+The same private RESERVE URL adapts to desktop-class pointer/hover devices at 1024 CSS pixels or wider. The persistent left rail uses the existing navigation, theme preference, save indicator and version. Wide desktop windows (1240 px+) consolidate the monthly figures and show Bills and Income side by side. The monthly amount editor stays a native modal for draft isolation, but moves to the right to keep the underlying ledger visible. Annual retains frozen labels and independent scrolling; Calendar and Trends use two-column workspaces; Debt and Settings use the expanded workspace. Narrow and touch-first screens retain the existing layout and print/PDF behavior. No account, transaction, transfer, allocation, schema, API or deployment changes are introduced.

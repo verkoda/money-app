@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "0.0.39",
+const VERSION = "0.0.40",
   MONTHS = [
     "January",
     "February",
@@ -280,17 +280,17 @@ function ledger() {
     i = rs.filter((r) => r.kind === "income"),
     done = b.filter((r) => r.months[month].status === "cleared");
   return (
-    "<h1>Bill Tracker</h1><div class=\"eyebrow\">" +
+    '<div class="ledger-heading"><div class="ledger-title"><h1><span class="mobile-title">Bill Tracker</span><span class="desktop-only">Ledger</span></h1><div class="eyebrow">' +
     MONTHS[month] + " " + year +
-    " · Monthly ledger · Tap to cycle · Hold for more</div>" +
-    monthNav() +
+    '<span class="mobile-title"> · Monthly ledger · Tap to cycle · Hold for more</span></div></div>' +
+    monthNav() + '</div>' +
     metrics(t) +
     (t.unknown
       ? '<button type="button" class="notice missing-advisory" data-act="fixMissing"><span>' +
         (t.unknown===1?"1 entry has no amount.":t.unknown+" entries have no amount.") +
         ' Totals are incomplete.<small>Tap to fix</small></span><span aria-hidden="true" class="missing-chevron">›</span></button>'
       : "") +
-    '<div class="muted">After bill pay is income minus tracked bills, not an account balance.</div><div class="toolbar" id="bills-heading"><h2>Bills · ' +
+    '<div class="muted">After bill pay is income minus tracked bills, not an account balance.</div><div class="ledger-columns"><section class="ledger-section bills-section" aria-label="Bills"><div class="toolbar" id="bills-heading"><h2>Bills · ' +
     done.length +
     " / " +
     b.length +
@@ -301,10 +301,10 @@ function ledger() {
       .filter((r) => !hideCleared || r.months[month].status !== "cleared")
       .map((r) => line(r, month))
       .join("") || '<p class="empty">No items to show.</p>') +
-    '</div><div class="toolbar"><h2>Income</h2><div class="group"><button data-act="incomeSchedule">Pay schedule</button><button data-act="addincome">+ Income</button></div></div><div class="panel ledger">' +
+    '</div><div class="desktop-only ledger-total"><span>Total gross bills</span><strong>'+money(t.bills)+'</strong></div></section><section class="ledger-section income-section" aria-label="Income"><div class="toolbar"><h2>Income</h2><div class="group"><button data-act="incomeSchedule">Pay schedule</button><button data-act="addincome">+ Income</button></div></div><div class="panel ledger">' +
     (i.map((r) => line(r, month)).join("") ||
       '<p class="empty">No income recorded.</p>') +
-    "</div>" +
+    '</div><div class="desktop-only ledger-total"><span>Total gross pay</span><strong>'+money(t.income)+'</strong></div></section></div>' +
     stateLegend()
   );
 }
@@ -945,6 +945,15 @@ function editorViewportRect(view, width, height, safe={}){
   return {x:(view?.offsetLeft||0)+(l+w-r)/2,y:(view?.offsetTop||0)+(t+h-b)/2,
     width:Math.max(1,Math.min(480,w-l-r)),height:Math.max(1,h-t-b)};
 }
+// Dock a monthly ledger editor below Income if the actual desktop workspace
+// has sufficient visible space. Otherwise center vertically on the right.
+// Keep the same native modal, draft closure, viewport fitting and revision guard.
+function desktopEditorDock(rect, width, height){
+  if(!rect || width<1240 || rect.width<285 || rect.left<0 || rect.right>width ||
+     rect.bottom<0 || height-rect.bottom<330)return null;
+  const top=Math.max(12,rect.bottom+12);
+  return {left:rect.left,top,width:Math.min(480,rect.width),height:height-top-12};
+}
 let editorFrame=0,editorViewportBound=false;
 function fitEditor(){
   editorFrame=0;
@@ -955,6 +964,17 @@ function fitEditor(){
   if(view&&window.innerHeight-view.height>120&&Math.abs(view.scale-1)<.05)safe.bottom=0;
   const r=editorViewportRect(view,window.innerWidth,window.innerHeight,safe);
   for(const [key,value] of Object.entries(r))dialog.style.setProperty("--editor-"+key,value+"px");
+  for(const key of ["left","right","top","translate","width"])dialog.style.removeProperty("--desktop-editor-"+key);
+  if(tab==="ledger"&&form.querySelector("#amount-preview")&&
+     matchMedia("(min-width:1240px) and (hover:hover) and (pointer:fine)").matches){
+    const dock=desktopEditorDock($(".income-section")?.getBoundingClientRect(),window.innerWidth,window.innerHeight);
+    if(dock){
+      for(const key of ["left","top","width"])dialog.style.setProperty("--desktop-editor-"+key,dock[key]+"px");
+      dialog.style.setProperty("--desktop-editor-right","auto");
+      dialog.style.setProperty("--desktop-editor-translate","0px");
+      dialog.style.setProperty("--editor-height",dock.height+"px");
+    }
+  }
   dialog.classList.add("viewport-fit");
   dialog.classList.toggle("short-editor-viewport",r.height<230);
   // Scroll only the inner field region; never pull the page behind the modal.
@@ -997,6 +1017,7 @@ function releaseEditorFit(){
   }
   dialog.classList.remove("viewport-fit","structured-editor","short-editor-viewport");
   for(const key of ["x","y","width","height"])dialog.style.removeProperty("--editor-"+key);
+  for(const key of ["left","right","top","translate","width"])dialog.style.removeProperty("--desktop-editor-"+key);
 }
 dialog.addEventListener("close",releaseEditorFit);
 
@@ -1493,7 +1514,7 @@ function exportICS() {
     out = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//RESERVE//Calendar 0.0.39//EN",
+      "PRODID:-//RESERVE//Calendar 0.0.40//EN",
       "CALSCALE:GREGORIAN",
     ];
   calendarEvents()
@@ -1972,9 +1993,9 @@ function settings() {
     ],
   ];
   return (
-    '<h1>Settings</h1>'+pushPanel()+'<div class="panel"><h2>Data & recovery</h2><div class="toolbar"><button data-act="import" class="primary">Preview import</button><button type="button" data-act="csvExport" data-id="template">CSV template</button><button type="button" data-act="csvExport" data-id="ledger">Ledger CSV</button><button data-act="export">Export JSON</button><button data-act="exportPlans">Export debt plans</button></div><p class="muted">Ledger JSON excludes separately saved debt plans. The debt-plan export is a read-only reference; full SQLite backups restore both. Files contain private financial data.</p></div><div class="panel"><h2>System</h2><dl>' +
+    '<div class="settings-workspace"><h1>Settings</h1>'+pushPanel()+'<div class="panel"><h2>Data & recovery</h2><div class="toolbar"><button data-act="import" class="primary">Preview import</button><button type="button" data-act="csvExport" data-id="template">CSV template</button><button type="button" data-act="csvExport" data-id="ledger">Ledger CSV</button><button data-act="export">Export JSON</button><button data-act="exportPlans">Export debt plans</button></div><p class="muted">Ledger JSON excludes separately saved debt plans. The debt-plan export is a read-only reference; full SQLite backups restore both. Files contain private financial data.</p></div><div class="panel"><h2>System</h2><dl>' +
     info.map(([k, v]) => "<dt>" + k + "</dt><dd>" + esc(v) + "</dd>").join("") +
-    "</dl></div><small>RESERVE · Dakoda Baker</small>"
+    "</dl></div><small>RESERVE · Dakoda Baker</small></div>"
   );
 }
 let dirty = false,
