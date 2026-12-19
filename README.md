@@ -94,3 +94,11 @@ Lock the intended page scale to 100% and suppress touch page zoom, including Web
 
 ## Maintenance batch (0.0.38)
 Ledger CSV and CSV template use an in-app Share / Download / Done dialog. Server exports are fetched with same-origin credentials and no-store; HTTP/MIME errors and a 15-second timeout leave a return path. Native sharing is preferred on supported devices; actual download fallback behavior depends on the browser. Successful import notices expire after four seconds; persistent warnings retain priority. Settings no longer displays the shared FORGE backup timestamp. All backup and server behavior remains intact. Run `node test_maintenance.js` and `node test_notices.js`; verify the installed iOS PWA before closing the backlog. No database changes.
+
+## Monthly amount ranges and startup cover (0.0.39)
+
+The amount editor defaults to this month. Previous and upcoming exclude the selected month. Custom ranges include both endpoints. All ranges stay within the displayed year and respect annual renewal months. Enter 0 for a known zero. A blank amount is allowed only in single-month mode. Review the affected months and confirm replacements before applying. Changing the amount or range resets confirmation. Save or undo individual date, payment or note edits before switching to a range. Review conflicting payments individually. A range changes only amounts and uses the existing revision-checked save.
+
+The in-page ledger cover uses inline CSS and SVG. The indeterminate indicator follows startup, with the existing retry, reload, cache repair and reduced-motion paths. No minimum display time or schema change.
+
+Run `python3 -B -m unittest -v test_core`, syntax-check `app.js` and `sw.js` with `node --check`, and run each `test_*.js` with Node. On the installed PWA, verify cold start and warm return, rotation, reduced motion, error recovery, and amount preview, confirmation and reload with synthetic records.
