@@ -1120,7 +1120,9 @@ function amountPlan(r, m, f) {
   const changes = applicable.filter(i => r.months[i].amount !== value);
   const conflicts = changes.filter(i => {
     const c = r.months[i];
-    return (c.paid !== null && c.paid > value) ||
+    const fullPayment = c.status === "cleared" || c.status === "pending";
+    // A recorded full payment must agree with the proposed scheduled amount.
+    return (c.paid !== null && (c.paid > value || (fullPayment && c.paid !== value))) ||
       (c.status === "partial" && (c.paid === null || c.paid >= value));
   });
   if (conflicts.length)

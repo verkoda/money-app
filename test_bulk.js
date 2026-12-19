@@ -70,4 +70,45 @@ custom.set("overwrite","on");
 ledger.applyAmounts(partial,2,custom);
 original.months[9].amount = original.months[10].amount = 25.5;
 assert.deepEqual(partial,original);
+// Full-payment statuses cannot silently retain a contradictory recorded payment.
+for (const status of ["cleared", "pending"]) {
+  const settled = ledger.row("Settled", 7, 100);
+  settled.months[0].amount = null;
+  settled.months[1].amount = 75;
+  Object.assign(settled.months[2], {status, paid:100, note:"Recorded payment"});
+  const snapshot = structuredClone(settled);
+  for (const value of [80, 120, 0]) {
+    const f = edit("custom", value, 0, 3);
+    f.set("overwrite", "on");
+    assert.throws(() => ledger.amountPlan(settled,11,f), /March/);
+    assert.throws(() => ledger.applyAmounts(settled,11,f), /March/);
+    // A conflict anywhere in a mixed range must prevent all writes.
+    assert.deepEqual(settled, snapshot);
+  }
+  // An explicit correction that matches the recorded payment is allowed.
+  settled.months[2].amount = 90;
+  const matching = edit("custom", 100, 2, 2);
+  matching.set("overwrite", "on");
+  ledger.applyAmounts(settled,11,matching);
+  assert.deepEqual(settled, snapshot);
+
+  // Recorded zero is distinct from an unknown payment.
+  Object.assign(settled.months[2], {amount:0, paid:0});
+  const zeroSnapshot = structuredClone(settled);
+  const positive = edit("custom", 10, 2, 2);
+  positive.set("overwrite", "on");
+  assert.throws(() => ledger.applyAmounts(settled,11,positive), /March/);
+  assert.deepEqual(settled, zeroSnapshot);
+
+  // An intentionally zero-valued historical obligation is still valid
+  // when the paid amount is unset, and its other fields stay unchanged.
+  Object.assign(settled.months[2], {amount:100, paid:null});
+  const unknown = structuredClone(settled);
+  unknown.months[2].amount = 0;
+  const backfill = edit("custom", 0, 2, 2);
+  backfill.set("overwrite", "on");
+  ledger.applyAmounts(settled,11,backfill);
+  assert.deepEqual(settled, unknown);
+}
+
 console.log("Bulk amount, historical isolation and reconciliation checks passed.");
